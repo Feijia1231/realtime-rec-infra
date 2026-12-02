@@ -69,7 +69,15 @@ Decision:
 
 ---
 
-## Study questions (answer while watching the Kafka / Spark videos)
+## Q5. Parquet layout for the full OTTO data: nested per session, or one row per event? (status: open)
+
+- Context: full data (see decisions.md 2026-12-02). The replayer must send all sessions' events interleaved in global `ts` order.
+- Your answer:
+- Correction:
+- Decision:
+- How to verify: `notebooks/01_explore_otto.ipynb` exercises 2-4.
+
+## Study questions (answer while building)
 
 Status: **open**
 
