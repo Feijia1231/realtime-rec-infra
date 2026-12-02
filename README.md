@@ -29,4 +29,5 @@ Status: in progress (started 2026-12-01).
 
 ## Design decisions
 
-Recorded in `docs/decisions.md` as they are made.
+Questions are worked through in `docs/design-questions.md`; the resulting decisions are
+recorded in `docs/decisions.md`.
