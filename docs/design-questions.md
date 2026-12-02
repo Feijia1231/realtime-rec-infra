@@ -79,3 +79,24 @@ Status: **open**
 3. Structured Streaming: what does a 10-minute watermark mean? What happens to an event that
    arrives later than that?
 4. Structured Streaming: where is the state stored, and what is in the checkpoint directory?
+
+---
+
+## Q4. How much user-history KV can session traffic actually reuse? (experiment, 12/17-12/18)
+
+Status: **open**
+
+Treat every OTTO event as one recommendation request from that session. Using the replayer
+and the Spark backfill:
+
+1. What do the inter-request gaps look like for one session?
+2. How long is the history at each request, and how much is new since the previous request?
+3. With a per-user cache (LRU by capacity + idle TTL), what share of prefill tokens is saved?
+   What capacity gives 80% hits?
+4. Prefix matching only hits when the leading tokens stay the same. Compare append-only
+   history, a sliding window of the last N events, and a window that jumps in blocks.
+   What do you expect before running it?
+
+Your answer:
+
+Result:
