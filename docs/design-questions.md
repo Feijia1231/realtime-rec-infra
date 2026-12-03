@@ -88,6 +88,13 @@ Decision:
   - Dedup key must be `(session, ts, aid, type)`, not `(session, ts)`, because equal timestamps are common.
   - `ts` stays int64 milliseconds; converting to int32 seconds would lose ordering of same-second events.
 - Decision: one row per event, compact dtypes, globally sorted by `ts`; chunked/native conversion.
+- Result (2026-12-03, `tools/convert_otto.py`, full data on M4 Pro 24 GB):
+  - 12,899,779 sessions -> 216,716,096 events; parse 27 s + sort 10 s; 1.6 GB Parquet on disk (from 11 GB JSON).
+  - In-memory data 3.83 GB (estimate 3.5 GB; the extra is the `seq` column). Checks passed: row count, `ts` non-decreasing, `(session_id, seq)` unique.
+  - Peak memory footprint 18.4 GB, about 5x the data: sort buffers plus the hash table for the uniqueness check. Only ~6 GB headroom; if data grows, switch to streaming sort or split verification.
+- Follow-ups learned while reviewing the script:
+  - Sort key is `(ts, session_id, seq)`, not just `ts`: polars' default sort is not stable, so ties would flip within a session (correctness) and across sessions between runs (reproducibility).
+  - Event id is `(session_id, seq)`, identical on every replay. It must be unique, otherwise Spark dedup would silently drop real events (e.g. two orders in one checkout).
 - How to verify: the conversion script's peak memory (`/usr/bin/time -l`) stays well under 24 GB; the output row count equals the total event count; `ts` is non-decreasing across the whole file.
 
 ## Study questions (answer while building)

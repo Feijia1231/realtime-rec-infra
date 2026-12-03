@@ -8,3 +8,4 @@ checkpoints/
 .idea/
 .vscode/
 kaggle.json
+logs/
