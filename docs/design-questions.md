@@ -69,13 +69,26 @@ Decision:
 
 ---
 
-## Q5. Parquet layout for the full OTTO data: nested per session, or one row per event? (status: open)
+## Q5. Parquet layout for the full OTTO data: nested per session, or one row per event? (status: decided)
 
 - Context: full data (see decisions.md 2026-12-02). The replayer must send all sessions' events interleaved in global `ts` order.
+- Evidence (`notebooks/01_explore_otto.ipynb`, first 10k sessions):
+  - events per session: min 2, median 26, max 495; types: clicks / carts / orders.
+  - `ts` is sorted within each session (0 inversions); ~1% of adjacent pairs share the same `ts` (e.g. one checkout = several orders).
+  - the file is sorted by session start time, and the first 10k sessions all start within ~7 minutes, but session 0 lasts ~27.5 days.
+  - memory for ~217M events: Python dicts ~66 GB; polars default dtypes ~6 GB; compact dtypes (int32 session/aid, int64 ms ts, uint8 type) ~3.5 GB.
 - Your answer:
+  - Layout: one row per **event** (`session_id, aid, ts, type`), globally sorted by `ts`.
+  - Why: the replayer must send events in global time order. Kafka does not sort; the key only picks the partition. Reading the file line by line would send day-27 events before day-0 events, so the watermark would drop early events as late data.
+  - Conversion: read 500k JSON lines at a time, convert to a compact polars table, write a part file; then load the ~3.5 GB compact data, sort by `ts`, write the final Parquet.
 - Correction:
-- Decision:
-- How to verify: `notebooks/01_explore_otto.ipynb` exercises 2-4.
+  - "one row per key" -> one row per event; "key picks the session" -> key picks the partition.
+  - "expired data" -> the term is late data (behind the watermark).
+  - 500k JSON lines is 500k sessions, not 500k events. Early sessions are long (~63 events each in the first 10k), so 500k lines can be ~30M Python dicts (~10 GB). Use smaller chunks or let polars parse the JSON natively so no per-event Python objects exist.
+  - Dedup key must be `(session, ts, aid, type)`, not `(session, ts)`, because equal timestamps are common.
+  - `ts` stays int64 milliseconds; converting to int32 seconds would lose ordering of same-second events.
+- Decision: one row per event, compact dtypes, globally sorted by `ts`; chunked/native conversion.
+- How to verify: the conversion script's peak memory (`/usr/bin/time -l`) stays well under 24 GB; the output row count equals the total event count; `ts` is non-decreasing across the whole file.
 
 ## Study questions (answer while building)
 
