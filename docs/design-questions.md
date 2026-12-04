@@ -117,6 +117,20 @@ Decision:
 - Non-obvious setting: `partitioner = murmur2_random`, because librdkafka defaults to CRC32 while the Java client uses murmur2.
 - Measured (scratch topic, M4 Pro): max speed ~487k events/s (full data ~7.5 min); the first ~1M events spread 123k-130k per partition (~6%), versus 0.4% for the full data: the short-window skew predicted in Q6.
 
+## Q8. Which real-time features does v1 compute? (status: decided)
+
+- Your answer: vary window length by time of day (longer and finer on holidays and after work, simpler during work hours; separate class for users who don't work); use event types click, dwell, cart, exit, compare similar items, order.
+- Correction:
+  - Window length stays fixed. A window that changes with time of day is hard to learn and hard to reproduce exactly in backfills (training-serving skew). Keep the idea as context features instead: hour of day, day of week, is_weekend, computed at request time (not in Spark). The model learns the interactions.
+  - OTTO is anonymous (no profile, no time zone), so "users who don't work" can't be identified.
+  - OTTO has only clicks, carts, orders. Dwell ~ gap to the next event; exit ~ time since last event; comparing items ~ repeated views of the same aid (no category data).
+- Decision (v1):
+  - A. Per session (group by `session_id`, sliding window 30 min): clicks / carts / orders count; distinct aids; mean gap between events (dwell proxy). Plus the last 20 aids in order (for retrieval and the Transformer).
+  - B. Per item (group by `aid`, tumbling window 1 h, whole site): clicks / carts / orders count ("trending").
+  - B regroups by `aid` while Kafka is partitioned by `session_id`, so it needs a shuffle.
+  - Context features (hour, weekday) are computed in the gateway at request time.
+- How to verify: the same feature functions run in streaming and in the 12/8 backfill and give equal values on the same events.
+
 ## Study questions (answer while building)
 
 Status: **open**

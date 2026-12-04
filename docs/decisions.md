@@ -13,3 +13,8 @@ idempotent instead of trying to get exactly-once from Redis. See design-question
 - Decision: the pipeline consumes all ~12.9M sessions / ~220M events, not a sample.
 - Why: we want real-scale numbers (throughput, consumer lag, state size, Redis memory) rather than toy-scale ones.
 - Consequences: JSON -> Parquet must stream (11 GB doesn't fit in memory as Python objects); replay speed must be configurable so a run doesn't take days; unit tests and CI use a ~100-session fixture (CC-BY 4.0, attribution to otto-de/recsys-dataset).
+
+## 2026-12-04: v1 real-time features (see design-questions Q8)
+
+- Per-session 30-min sliding counts by type, distinct aids, mean event gap, last 20 aids; per-item 1-h tumbling counts by type.
+- Fixed window lengths; time-of-day effects become request-time context features, not variable windows.
