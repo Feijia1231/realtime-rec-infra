@@ -97,6 +97,14 @@ Decision:
   - Event id is `(session_id, seq)`, identical on every replay. It must be unique, otherwise Spark dedup would silently drop real events (e.g. two orders in one checkout).
 - How to verify: the conversion script's peak memory (`/usr/bin/time -l`) stays well under 24 GB; the output row count equals the total event count; `ts` is non-decreasing across the whole file.
 
+## Q6. Will 12.9M session keys spread evenly over 8 Kafka partitions? (status: verified)
+
+- Your answer: session counts per partition will be about equal, but event counts may not be.
+- Lab (`lab` topic, 3 partitions): same key always lands in the same partition and keeps send order; 3 keys used only 2 of 3 partitions; Ctrl+C on the console producer lost the last unflushed message; sending the same message 3 times stored 3 copies (Kafka does not dedup).
+- Measured on full data with Kafka's murmur2 partitioner (key = `str(session_id)`): sessions per partition 1,611,223-1,613,822 (max/min 1.0016); events per partition 27.03M-27.15M (max/min 1.0043).
+- Correction: event counts are also balanced overall, because each partition holds ~1.6M sessions and long and short sessions average out. Real skew comes from hot keys (one key with huge volume) and from short time windows, not from per-session length variance. OTTO's longest session is 495 events, so there is no hot key.
+- Decision: key = `session_id`, 8 partitions. The replayer must `flush()` before exit, and every message carries the event id `(session_id, seq)` so Spark can dedup.
+
 ## Study questions (answer while building)
 
 Status: **open**
