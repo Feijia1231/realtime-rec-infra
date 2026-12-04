@@ -38,6 +38,8 @@ write, restart, and check that no counter is double-counted.
 
 ## Q2. Increment (`HINCRBY`) or overwrite with the full value (`HSET`)?
 
+> Next to answer (paused 2026-12-04): if one batch is processed twice after a crash, what do HINCRBY (delta) and HSET (full value) each leave in Redis? Which is safe?
+
 Status: **open**
 
 Feature: clicks in the session over the last 30 minutes.
