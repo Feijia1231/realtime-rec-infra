@@ -1,4 +1,6 @@
-# Schedule (updated 2026-12-04)
+# Schedule (updated 2026-12-05 Beijing time)
+
+**All dates are Beijing time (UTC+8).** Done rows keep the date the work was planned for.
 
 Daily throughout: LeetCode, applications.
 
@@ -7,10 +9,10 @@ Daily throughout: LeetCode, applications.
 | 12/1 | Environment, repo, OTTO download, design questions Q1-Q4 | done |
 | 12/2-12/3 | OTTO -> sorted Parquet (Q5) | done |
 | 12/4 | Kafka lab (Q6), replayer (Q7), features v1 (Q8), Spark streaming -> Redis + log, parity check (Q9) | done |
-| 12/4 evening | Failure drill: (A) kill Spark at a random point, (B) crash exactly between the Redis write and the checkpoint commit, (C) kill the replayer and resume with `--skip`; parity check after each; record recovery time and results (docs/failure-drill.md) | done |
-| 12/5 | Go gRPC gateway (minimal): read session/item features from Redis, simple retrieval (recent aids + trending items), fallbacks when Redis is down or slow, request-time context features, basic metrics. README: architecture, how to run, drill results. Full-data load test overnight | |
-| 12/6 | Buffer: load-test results into README, fix leftovers | |
-| **12/7** | **Milestone 1**: architecture + streaming README; repo public (needs your OK) | |
+| 12/5 00:00 (finished) | Failure drill: (A) kill Spark at a random point, (B) crash exactly between the Redis write and the checkpoint commit, (C) kill the replayer and resume with `--skip`; parity check after each; record recovery time and results (docs/failure-drill.md) | done |
+| 12/5-12/6 | Go gRPC gateway (minimal): read session/item features from Redis, simple retrieval (recent aids + trending items), fallbacks when Redis is down or slow, request-time context features, basic metrics. Full-data load test overnight. README: architecture, how to run, drill and load-test results | |
+| **12/6 (end of day)** | **Milestone 1**: architecture + streaming README; repo public (needs your OK) | |
+| 12/7 | Buffer; if Milestone 1 is done, start the backfill early | |
 | 12/8-12/9 AM | Point-in-time backfill reusing `session_features.update()` and `item_counts()` | |
 | 12/9 PM-12/10 AM | LightGBM pre-ranker (Top 200) | |
 | 12/10 PM | Simplified evaluation: retrieval recall vs ranking quality, separately | |
