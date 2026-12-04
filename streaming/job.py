@@ -175,6 +175,7 @@ def main() -> None:
                 n, w, s = n + len(chunk_rows), w + cw, s + cs
             df.unpersist()
             report("sessions", batch_id, t0, n, w, s, f", duplicate events {dup:,}")
+            _maybe_crash(batch_id, args.checkpoint_dir)
 
         queries.append(trig(
             sessions.writeStream.queryName("sessions").outputMode("update")
@@ -219,6 +220,19 @@ def main() -> None:
 
     for q in queries:
         q.awaitTermination()
+
+
+def _maybe_crash(batch_id: int, checkpoint_dir: Path) -> None:
+    """Failure drill B (tools/failure_drill.py): die right after the Redis write of a
+    given batch, before Spark commits it. This is the window Q1 worries about.
+    Crashes only once per checkpoint dir, so the restart can finish."""
+    target = os.environ.get("RRI_CRASH_AFTER_WRITE_BATCH")
+    marker = checkpoint_dir / ".drill_crashed"
+    if target is not None and int(target) == batch_id and not marker.exists():
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        marker.touch()
+        print(f"[drill] crashing after Redis write of batch {batch_id}, before commit", flush=True)
+        os._exit(137)
 
 
 def _chunks(it, size):

@@ -7,7 +7,7 @@ Daily throughout: LeetCode, applications.
 | 12/1 | Environment, repo, OTTO download, design questions Q1-Q4 | done |
 | 12/2-12/3 | OTTO -> sorted Parquet (Q5) | done |
 | 12/4 | Kafka lab (Q6), replayer (Q7), features v1 (Q8), Spark streaming -> Redis + log, parity check (Q9) | done |
-| **12/4 evening** | **Failure drill**: (A) kill Spark at a random point, (B) crash exactly between the Redis write and the checkpoint commit, (C) kill the replayer and resume with `--skip`; parity check after each; record recovery time and results | next |
+| 12/4 evening | Failure drill: (A) kill Spark at a random point, (B) crash exactly between the Redis write and the checkpoint commit, (C) kill the replayer and resume with `--skip`; parity check after each; record recovery time and results (docs/failure-drill.md) | done |
 | 12/5 | Go gRPC gateway (minimal): read session/item features from Redis, simple retrieval (recent aids + trending items), fallbacks when Redis is down or slow, request-time context features, basic metrics. README: architecture, how to run, drill results. Full-data load test overnight | |
 | 12/6 | Buffer: load-test results into README, fix leftovers | |
 | **12/7** | **Milestone 1**: architecture + streaming README; repo public (needs your OK) | |
