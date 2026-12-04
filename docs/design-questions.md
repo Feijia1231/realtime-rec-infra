@@ -105,6 +105,18 @@ Decision:
 - Correction: event counts are also balanced overall, because each partition holds ~1.6M sessions and long and short sessions average out. Real skew comes from hot keys (one key with huge volume) and from short time windows, not from per-session length variance. OTTO's longest session is 495 events, so there is no hot key.
 - Decision: key = `session_id`, 8 partitions. The replayer must `flush()` before exit, and every message carries the event id `(session_id, seq)` so Spark can dedup.
 
+## Q7. Replayer: message format, pacing, and producer settings (status: decided)
+
+- Message: key = `str(session_id)`; value = JSON with all 5 fields. Spark dedups on `(session_id, seq)` only (smaller state than all 5 fields, stable if other fields change format); `ts` drives the watermark.
+- Pacing: `--speedup K` keeps original gaps / K (traffic shape kept: demos, failure drill); `--rate N` fixed rate (stable load for latency measurement); `--rate 0` max speed (load test). Spark uses event time, so features are identical in every mode; pacing only changes load, latency and lag.
+- Your answers / corrections:
+  - Default without `--rate` is speedup x1000, not max speed (`--rate 0` is max).
+  - Idempotent producer only dedups retries inside one producer process (producer id + sequence numbers). After a crash there is no exact `--skip`, a restart gets a new producer id, and resent events are new messages to Kafka. So Spark dedup is still required.
+  - `linger.ms` and `batch.size` are two triggers (send when the batch is full OR linger expires); neither blocks. Larger linger = bigger batches, higher throughput and better compression, but higher latency and more unsent messages at a crash. Blocking only happens when the local queue is full (`BufferError`).
+  - Defaults (x1000, 20 ms, 256 KB) are starting points, to be tuned by measurement.
+- Non-obvious setting: `partitioner = murmur2_random`, because librdkafka defaults to CRC32 while the Java client uses murmur2.
+- Measured (scratch topic, M4 Pro): max speed ~487k events/s (full data ~7.5 min); the first ~1M events spread 123k-130k per partition (~6%), versus 0.4% for the full data: the short-window skew predicted in Q6.
+
 ## Study questions (answer while building)
 
 Status: **open**
