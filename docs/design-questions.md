@@ -36,40 +36,26 @@ write, restart, and check that no counter is double-counted.
 
 ---
 
-## Q2. Increment (`HINCRBY`) or overwrite with the full value (`HSET`)?
+## Q2. Increment (`HINCRBY`) or overwrite with the full value (`HSET`)? (status: decided)
 
-> Next to answer (paused 2026-12-04): if one batch is processed twice after a crash, what do HINCRBY (delta) and HSET (full value) each leave in Redis? Which is safe?
+- Scenario: Redis has clicks = 12; a batch adds 3; the batch is processed twice (crash between the Redis write and the checkpoint commit, see Q1).
+- Your answer: HINCRBY gives 18 (wrong), HSET gives 15 (right). HSET is idempotent: running it once or many times gives the same result.
+- Decision: write full values (`HSET`), never deltas. Spark keeps the running window counts in its state store and writes the full value each batch.
+- How to verify: failure drill (kill Spark between the Redis write and the commit), then compare Redis with a batch recomputation.
 
-Status: **open**
+## Q3. How do we stop a replayed old batch from overwriting a newer value? (status: decided)
 
-Feature: clicks in the session over the last 30 minutes.
-
-- **A.** Each batch computes the delta (for example +3) and applies `HINCRBY`.
-- **B.** Spark state keeps the full current value (for example 17) and the batch writes it
-  with `HSET`.
-
-Which one is still correct when a batch is replayed? Why?
-
-Your answer:
-
-Decision:
-
----
-
-## Q3. How do we stop a replayed old batch from overwriting a newer value?
-
-Status: **open**
-
-Two batches both write the same session. If batch 41 is replayed after batch 42 has already
-written, how do we make sure batch 41 does not overwrite batch 42's value?
-
-Hint: what could be stored next to the value so the writer can tell which one is newer?
-
-Your answer:
-
-Decision:
-
----
+- Scenario: batch 5 writes 15, batch 6 writes 20, then batch 5 runs again and writes 15. HSET leaves 15: a stale write that looks like a normal value.
+- Your answer: carry an id with each write; choose `batch_id` because event times can tie.
+- Correction:
+  - Inside one Spark query this can't happen: batches run in order and only the last uncommitted batch replays. Stale writes come from two writers (streaming + the 12/8 backfill) or a zombie job still running after a restart.
+  - `batch_id` is not comparable across jobs (each query numbers from 0).
+  - Event time can tie (~1% of adjacent events share a ms).
+- Decision:
+  - Per-session keys: version = `seq` of the last event included. Strictly increasing per session, comes from the data, so identical in every job.
+  - Per-item keys: version = window end time (a closed window's value no longer changes).
+  - Write only if the new version > stored version (equal: same value, skip). Compare-and-set runs in a Redis Lua script so read-compare-write is atomic.
+- How to verify: unit test with out-of-order writes; during the backfill, run both writers and check no key goes backwards.
 
 ## Q5. Parquet layout for the full OTTO data: nested per session, or one row per event? (status: decided)
 
