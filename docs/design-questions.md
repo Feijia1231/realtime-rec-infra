@@ -119,6 +119,17 @@ write, restart, and check that no counter is double-counted.
   - Context features (hour, weekday) are computed in the gateway at request time.
 - How to verify: the same feature functions run in streaming and in the 12/8 backfill and give equal values on the same events.
 
+## Q9. First end-to-end streaming run (status: verified on 250k events)
+
+- Setup: `events-dev` topic (8 partitions), 200k events, then 50k duplicates + 50k new, then 50k old events again; `python -m streaming.job --once`.
+- Result: sessions skipped 50,000 duplicate events by `seq`; old events resent after the run were behind the watermark and dropped (Redis unchanged). Streamed Redis values matched a batch recomputation for all 47,944 sessions and 102,402 items. Event log: exactly 250,000 rows.
+- Bugs found and fixed:
+  - JVM ignores the shell proxy, so the Kafka connector download hung. Fix: pass proxy via `JAVA_TOOL_OPTIONS` (local only, not committed); exclude Hadoop client jars pyspark already ships.
+  - Dropping `event_time` in a `select` dropped the watermark (it is attached to that column).
+  - pyarrow 26 turns nullable int struct fields into floats; PySpark 4.0's applyInPandasWithState then fails. Fix: pin pyarrow 19.0.1, pandas 2.x (`requirements.txt`).
+  - Item counts were not deduplicated: Kafka keeps duplicates, so counts were too high. Caught only by the parity check. Fix: `dropDuplicatesWithinWatermark(["session_id","seq"])` before item counts and the log.
+- Review questions (skipped 2026-12-04, revisit before interviews): which mechanism blocked each duplicate set (seq state vs watermark); why item writes get stale-skipped inside one batch (two windows for the same aid written in random order; the older window is correctly rejected); why pin versions (reproducible environment).
+
 ## Study questions (answer while building)
 
 Status: **open**

@@ -1,0 +1,12 @@
+confluent-kafka==2.16.2
+ipykernel==7.4.0
+kafka-python==3.0.13
+kaggle==2.2.5
+lightgbm==4.7.0
+numpy==2.4.6
+pandas==2.3.3
+polars==2.2.0
+pyarrow==19.0.1
+pyspark==4.0.1
+pytest==9.2.0
+redis==8.2.0
