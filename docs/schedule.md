@@ -1,0 +1,37 @@
+# Schedule (updated 2026-12-04)
+
+Daily throughout: LeetCode, applications.
+
+| Date | Work | Status |
+|---|---|---|
+| 12/1 | Environment, repo, OTTO download, design questions Q1-Q4 | done |
+| 12/2-12/3 | OTTO -> sorted Parquet (Q5) | done |
+| 12/4 | Kafka lab (Q6), replayer (Q7), features v1 (Q8), Spark streaming -> Redis + log, parity check (Q9) | done |
+| **12/4 evening** | **Failure drill**: (A) kill Spark at a random point, (B) crash exactly between the Redis write and the checkpoint commit, (C) kill the replayer and resume with `--skip`; parity check after each; record recovery time and results | next |
+| 12/5 | Go gRPC gateway (minimal): read session/item features from Redis, simple retrieval (recent aids + trending items), fallbacks when Redis is down or slow, request-time context features, basic metrics. README: architecture, how to run, drill results. Full-data load test overnight | |
+| 12/6 | Buffer: load-test results into README, fix leftovers | |
+| **12/7** | **Milestone 1**: architecture + streaming README; repo public (needs your OK) | |
+| 12/8-12/9 AM | Point-in-time backfill reusing `session_features.update()` and `item_counts()` | |
+| 12/9 PM-12/10 AM | LightGBM pre-ranker (Top 200) | |
+| 12/10 PM | Simplified evaluation: retrieval recall vs ranking quality, separately | |
+| 12/11-12/12 | **Milestone 2**: online/offline consistency check on logged features; simplified release gate + rollback (model and config versioned together) | |
+| 12/13 | Buffer / rest | |
+| 12/14 | Ray Data + Ray Train (CPU DDP, gloo) Transformer reranker: 2 layers, dim 64, seq ~20, OOV bucket, click/cart/order heads. Fallback: MLP | |
+| 12/15 | Rerank serving in the gateway (Top 50); encode session history once per request | |
+| 12/16 | ~3 h dynamic batching + ONNX/INT8; ~1 h retro + README. **Project ends** | |
+| 12/17-12/18 | vllm-gr trace-driven workload experiment (read #970 code first) | |
+| 12/17-1/15 | Interview prep: LeetCode, ML system design, A/B testing, mock interviews on this project; applications and referrals | |
+
+## Cut order (if behind)
+
+INT8 -> ONNX -> dynamic batching -> small items -> eval metrics -> manual rollback.
+
+## Never cut
+
+Dedup, checkpoint recovery, fallbacks, failure drill, consistency check, eval gate, Ray training, rerank integration.
+
+## Course sections (Wang Shusen, recommender systems), watched just before they're needed
+
+- Before 12/8: retrieval (ItemCF, two-tower)
+- Before 12/14: ranking (multi-objective, user behavior sequence modeling)
+- After 12/17: overview, metrics, A/B testing
