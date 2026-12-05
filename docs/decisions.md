@@ -32,3 +32,10 @@ idempotent instead of trying to get exactly-once from Redis. See design-question
 - Why: the full-data load test was killed by its own snapshots (fork + copy-on-write up to 2.8 GB on top of 4.5 GB data in a 7.65 GiB Docker VM; see load-test.md). Redis is a rebuildable cache: Kafka plus Spark's checkpointed state are the source of truth, and every write is a full versioned value, so a session is repaired by its next event.
 - Alternatives: keep snapshots and give Docker more memory (still doubles peak memory under heavy writes); AOF (more disk I/O, and restart replays the whole file).
 - Cost: after a Redis restart, sessions with no new events read as missing (`nil`) and the gateway treats them as new sessions; item counts come back with the next 1-h window.
+
+## 2026-12-05: gateway clock, trending list and fallbacks (Beijing time, Q11)
+
+- "Now" = `request_ts` from the request (exact for evaluation replays); wall clock if it is 0 (live). A Spark-derived replay clock lags and makes stale sessions look active. Sessions idle > 30 min read window counts as 0.
+- Timestamps are stored and sent as UTC ms; calendar features (hour, weekday, weekend) use `Europe/Berlin`, never the machine's zone. UTC would give 4.0% of OTTO events the wrong weekday.
+- Trending: Spark writes `trending:<win_end>` sorted sets (`ZADD` full scores, score = clicks + 11.5 carts + 38.2 orders); the gateway reads the top 200 of the last closed hour. Alternatives: scanning item keys per request (far too slow), a gateway-side cache only (would still need a ranked source).
+- Fallback: in-memory last-good trending list; on Redis error/timeout the request is served as a new session from that list with `degraded=true`, counted in metrics.

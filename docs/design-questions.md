@@ -135,6 +135,7 @@ write, restart, and check that no counter is double-counted.
 - Which data trains the item embeddings, and why must it end before the evaluation week?
 - HNSW vs IVF-PQ vs exact search: what do we trade (recall, latency, memory, build time) at ~1.8M items?
 - How do we measure retrieval separately from ranking (recall@K per channel and merged)?
+  - Note (2026-12-05, from outside feedback on "multi-channel beats single-channel ItemCF by X%"): adding a channel almost always raises merged recall, so the total is not evidence. Report each channel's marginal gain (merged recall with vs. without that channel) at the same total candidate budget K, next to a reference point (a known OTTO baseline / leaderboard score).
 - What happens to items that appear after the index was built (freshness / cold start)?
 
 ## Q11. Gateway: reading features from Redis (status: in progress, 2026-12-05)
@@ -152,9 +153,30 @@ Redis basics, worked through hands-on in a scratch Redis (`redis-lab`, port 6380
 - The load test hit this for real: snapshots caused the OOM kill (see load-test.md), and snapshots are now off (decisions.md, 2026-12-05).
 
 Open (next):
-- Which clock is "now" in a replay, where `last_ts` is 2022 event time and the wall clock is 2026? Time zone for hour/weekday features?
-- Trending: Redis has one `item:{aid}` hash per item and no top-K list. Who builds the list, how often, and how are clicks/carts/orders weighted? What about items whose last window is old?
-- Redis slow or down: timeout per request, what to return, and whether to keep trying every request (circuit breaker).
+- Which clock is "now"? (decided)
+  - Wall clock in a replay: wrong. Every session looks idle for 4 years, all window counts become 0, and nothing errors (silently wrong).
+  - Your answer: the request carries its own time (`request_ts`). Exact for the 12/10 evaluation replay, where each OTTO event becomes one request at that event's time.
+  - Your answer: if `request_ts` is empty (live traffic), use the wall clock; live `last_ts` is real time too.
+  - Rejected: a "replay clock" (max event time Spark has processed, written to Redis). It lags behind the true now, so `now - last_ts` comes out too small and stale sessions look active.
+  - Spark lag still matters with an exact `request_ts`, in another form: events from the last micro-batch are not in Redis yet, so features are a little behind (freshness). Your answer: they arrive with the next micro-batch. To measure at live replay rate, not guessed.
+  - Decision: `request_ts` optional in the request (ms); if 0, use the wall clock.
+- Time zone for hour / weekday / is_weekend (decided)
+  - Your answer: why convert; use UTC, it's uniform. Half right: store and send timestamps as UTC ms (Redis `last_ts`, `request_ts`), but compute calendar features in the user's local time.
+  - Evidence from the data: the train set spans 2022-07-31 22:00:00 to 2022-08-28 21:59:59 UTC, i.e. exactly Aug 1 00:00 to Aug 28 23:59:59 in Germany (UTC+2 in summer). Events per UTC hour: lowest at 02 UTC (0.50%, 04:00 in Germany), highest at 19 UTC (7.64%, 21:00 in Germany).
+  - With UTC, events at 22-23 UTC (2.59% + 1.41% = 4.0% of all events) get the wrong weekday / is_weekend: Friday 23:30 UTC is Saturday 01:30 in Germany.
+  - Decision: compute calendar features with the named zone `Europe/Berlin` (handles summer/winter time), never the machine's local zone (this Mac is US Pacific; a cloud host may be UTC).
+- Trending (decided)
+  - Reading all 1,855,603 `item:*` hashes per request is far too slow (just scanning 12.8M `sess:*` key names took 8 s). Your answer: too slow for ms. Correct.
+  - Your answer: the list is the same for everyone, so compute it once; Spark computes it.
+  - Your answer: freshness matters, rank 21 may be on the next page and lose sales. Correction: trending is a retrieval channel (top 100-200 candidates), not the final order; page position is decided by the ranking models (12/9, 12/14).
+  - Decision: Spark writes a Redis sorted set per 1-h window, `trending:<win_end>`, with `ZADD` full scores (idempotent, like `HSET` in Q2). The gateway reads `ZREVRANGE` top 200 of the last **closed** window before "now": stable (a just-opened window has only minutes of data) and no look-ahead in the evaluation replay.
+  - Weights. Your answer: carts and orders > clicks; clicks are easy, sales don't lie. Measured event mix: clicks 89.85%, carts 7.80%, orders 2.35% (clicks = 38x orders), so OTTO's metric weights 1/3/6 would still be dominated by clicks.
+  - Decision (v1): score = clicks + 11.5 x carts + 38.2 x orders (inverse frequency: each type contributes equally overall). Tune on offline recall on 12/10.
+- Redis slow or down (decided for v1)
+  - Your answer: use the checkpoint. Correction: the right idea (fall back to a saved copy), wrong copy. Spark's checkpoint is Spark's internal format (5 GB for sessions), on disk, on the Spark machine: unreadable for the gateway and far too slow.
+  - Decision: the gateway keeps the last successfully read trending top 200 in memory and refreshes it in the background. Session features are per user (12.8M) and are not cached.
+  - Redis error or timeout: session = new session (counts 0, no recent aids); retrieval = in-memory trending only. Never an error, never wait past the timeout. The response carries `degraded=true` and a metric counts degraded requests by reason.
+  - Still open: the timeout value (set from measured Redis latency, not guessed) and whether to stop trying Redis for a while after repeated failures (circuit breaker).
 
 ## Study questions (answer while building)
 
