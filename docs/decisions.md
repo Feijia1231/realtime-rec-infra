@@ -18,3 +18,10 @@ idempotent instead of trying to get exactly-once from Redis. See design-question
 
 - Per-session 30-min sliding counts by type, distinct aids, mean event gap, last 20 aids; per-item 1-h tumbling counts by type.
 - Fixed window lengths; time-of-day effects become request-time context features, not variable windows.
+
+## 2026-12-05: add embedding-based retrieval (Beijing time)
+
+- Add an embedding retrieval channel: item2vec trained on session sequences, FAISS HNSW index, served as one channel next to recent aids and trending items.
+- Why: covers the retrieval side of search/ads/rec infra (vector index, ANN serving, recall evaluation), not only features and ranking.
+- Placed on 12/7 (the freed buffer day), before the backfill, because training candidates for LightGBM come from retrieval.
+- Embeddings train only on weeks 1-3 so evaluation on week 4 has no leakage.

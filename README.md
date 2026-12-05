@@ -9,7 +9,9 @@ OTTO replay -> Kafka -> Spark Structured Streaming -> Redis (online features)
                                                    -> Parquet (feature log)
 Parquet -> Spark backfill (point-in-time) -> LightGBM pre-ranker
                                           -> Ray Data -> Ray Train -> transformer reranker
-Request -> Go gRPC gateway -> retrieval -> pre-rank -> rerank (fallbacks at each stage)
+Parquet -> item2vec embeddings -> FAISS HNSW index (embedding-based retrieval)
+Request -> Go gRPC gateway -> retrieval (recent | trending | embedding ANN) -> pre-rank -> rerank
+           (fallbacks at each stage)
 ```
 
 Status: in progress (started 2026-12-01).
