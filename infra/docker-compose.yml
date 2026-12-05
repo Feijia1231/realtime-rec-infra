@@ -21,4 +21,4 @@ services:
     image: redis:7.4-alpine
     container_name: rri-redis
     ports: ["6379:6379"]
-    command: ["redis-server", "--appendonly", "no"]
+    command: ["redis-server", "--appendonly", "no", "--save", ""]

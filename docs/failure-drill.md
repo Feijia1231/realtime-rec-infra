@@ -42,4 +42,5 @@ This is the window that makes "at-least-once" mean a batch can be applied twice.
 
 - At-least-once + idempotent versioned writes held in all three failure modes: no lost events, no double counting, no key moved backwards.
 - The watermark drops *any* event that arrives more than 10 minutes (event time) behind, not only duplicates. With a globally time-ordered replayer that only happens to duplicates; real traffic with genuinely late events would need a longer delay, at the cost of more state.
-- Not covered yet: Redis outage (gateway fallbacks, 12/5), Kafka broker loss (single broker, see README), full-data scale (load test).
+- Not covered yet: gateway behaviour during a Redis outage (fallbacks, 12/5), Kafka broker loss (single broker, see README).
+- Unplanned: during the full-data load test Redis was OOM-killed by its own snapshots; the job resumed from the checkpoint. See `docs/load-test.md`.

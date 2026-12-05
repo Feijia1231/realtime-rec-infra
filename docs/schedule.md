@@ -10,8 +10,9 @@ Daily throughout: LeetCode, applications.
 | 12/2-12/3 | OTTO -> sorted Parquet (Q5) | done |
 | 12/4 | Kafka lab (Q6), replayer (Q7), features v1 (Q8), Spark streaming -> Redis + log, parity check (Q9) | done |
 | 12/5 00:00 (finished) | Failure drill: (A) kill Spark at a random point, (B) crash exactly between the Redis write and the checkpoint commit, (C) kill the replayer and resume with `--skip`; parity check after each; record recovery time and results (docs/failure-drill.md) | done |
-| **12/5 (today)** | Go gRPC gateway (minimal): read session/item features from Redis, simple retrieval (recent aids + trending items), fallbacks when Redis is down or slow, request-time context features, basic metrics. README: architecture, how to run, drill results. Full-data load test overnight | |
-| **12/6** | **Milestone 1**: load-test results into README, repo public (needs your OK). Buffer for leftovers | |
+| 12/5 11:58-16:52 | Full-data load test (216.7M events): Redis OOM-killed by its own snapshots at 86.5%, snapshots turned off, `sessions` resumed from the checkpoint to 100% (docs/load-test.md) | done |
+| **12/5 (today)** | Go gRPC gateway (minimal): read session/item features from Redis, simple retrieval (recent aids + trending items), fallbacks when Redis is down or slow, request-time context features, basic metrics. README: architecture, how to run, drill and load-test results | in progress: Redis basics done (Q11), design questions open |
+| **12/6** | **Milestone 1**: repo public (needs your OK). Buffer for leftovers (gateway / README if not finished on 12/5) | |
 | 12/7 | **Embedding-based retrieval v1**: item2vec (skip-gram over session sequences, PyTorch CPU) trained only on weeks 1-3; FAISS HNSW index; offline recall@20/50/200 per channel (recent aids, trending, embedding ANN) and merged; ANN latency and index size. Gateway calls it as one retrieval channel | |
 | 12/8-12/9 AM | Point-in-time backfill reusing `session_features.update()` and `item_counts()`; training candidates come from the merged retrieval channels (incl. embedding ANN) | |
 | 12/9 PM-12/10 AM | LightGBM pre-ranker (Top 200) | |

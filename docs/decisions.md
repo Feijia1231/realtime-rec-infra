@@ -25,3 +25,10 @@ idempotent instead of trying to get exactly-once from Redis. See design-question
 - Why: covers the retrieval side of search/ads/rec infra (vector index, ANN serving, recall evaluation), not only features and ranking.
 - Placed on 12/7 (the freed buffer day), before the backfill, because training candidates for LightGBM come from retrieval.
 - Embeddings train only on weeks 1-3 so evaluation on week 4 has no leakage.
+
+## 2026-12-05: Redis without persistence (Beijing time)
+
+- Decision: online Redis runs with no RDB snapshots and no AOF (`--save ""`, `--appendonly no`).
+- Why: the full-data load test was killed by its own snapshots (fork + copy-on-write up to 2.8 GB on top of 4.5 GB data in a 7.65 GiB Docker VM; see load-test.md). Redis is a rebuildable cache: Kafka plus Spark's checkpointed state are the source of truth, and every write is a full versioned value, so a session is repaired by its next event.
+- Alternatives: keep snapshots and give Docker more memory (still doubles peak memory under heavy writes); AOF (more disk I/O, and restart replays the whole file).
+- Cost: after a Redis restart, sessions with no new events read as missing (`nil`) and the gateway treats them as new sessions; item counts come back with the next 1-h window.

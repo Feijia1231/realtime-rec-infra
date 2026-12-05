@@ -137,6 +137,25 @@ write, restart, and check that no counter is double-counted.
 - How do we measure retrieval separately from ranking (recall@K per channel and merged)?
 - What happens to items that appear after the index was built (freshness / cold start)?
 
+## Q11. Gateway: reading features from Redis (status: in progress, 2026-12-05)
+
+Redis basics, worked through hands-on in a scratch Redis (`redis-lab`, port 6380):
+
+- A missing key returns `nil`, not an error. The gateway must handle it: treat the session as new (window counts 0, no recent aids, trending only). This is cold start.
+- A session can also be present but stale. Example: `last_ts` = 10:00, `clicks_30m` = 5, request at 11:00. Spark only writes on a new event, so Redis still says 5, but the true 30-min count is 0.
+  - Your answer: the 5 is wrong at 11:00; recent aids still help after ~30 min but not after 3 days.
+  - Rule: if `now - last_ts > 30 min`, window counts read as 0. `last_aids` stays usable up to a cutoff to be measured on OTTO, not guessed. (If idle less than 30 min, some counted events have already left the window; the gateway can't subtract them because per-event times are not in Redis. Accepted approximation for v1.)
+  - `nil` = no information; stale = old information to use selectively.
+- Key prefixes (`sess:`, `item:`) are namespaces. Session ids and aids are both integers, so without prefixes session 42 and item 42 would overwrite each other. Your answer: overwrite, data lost. Correct.
+- Persistence: by default Redis snapshots to disk (RDB) and a clean restart loads it (tested: `sess:42` survived `docker restart`). A crash loses everything since the last snapshot.
+- If Redis loses data, does it recover? Your answer: not a disaster, Spark computes and overwrites. Correction: Spark does remember each session (state store in `checkpoints/`). The next event for that session rewrites the full value. With `HINCRBY` deltas the base would be lost for good; with full-value `HSET` (Q2) it self-heals. Sessions with no further event stay missing.
+- The load test hit this for real: snapshots caused the OOM kill (see load-test.md), and snapshots are now off (decisions.md, 2026-12-05).
+
+Open (next):
+- Which clock is "now" in a replay, where `last_ts` is 2022 event time and the wall clock is 2026? Time zone for hour/weekday features?
+- Trending: Redis has one `item:{aid}` hash per item and no top-K list. Who builds the list, how often, and how are clicks/carts/orders weighted? What about items whose last window is old?
+- Redis slow or down: timeout per request, what to return, and whether to keep trying every request (circuit breaker).
+
 ## Study questions (answer while building)
 
 Status: **open**
