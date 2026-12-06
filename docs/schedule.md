@@ -21,7 +21,7 @@ Daily throughout: LeetCode, applications.
 | 12/9 | Buffer for 12/7-12/8 | |
 | 12/10 | Exam: no project work | |
 | 12/11 | Buffer; README and retro. **Project ends** | |
-| 12/12-12/13 | vllm-gr trace-driven workload experiment (read #970 code first); reuses the 12/9 KV-cache measurements and the OTTO replayer | |
+| 12/12-12/13 | vllm-gr trace-driven workload experiment (read #970 code first); reuses the 12/8 KV-cache measurements and the OTTO replayer | |
 | 12/14-1/15 | Interview prep (moved up from 12/17): LeetCode, ML system design, A/B testing, mock interviews on this project; applications and referrals | |
 
 ## Cut order (if behind)
@@ -34,6 +34,6 @@ Dedup, checkpoint recovery, fallbacks, failure drill, consistency check, eval ga
 
 ## Course sections (Wang Shusen, recommender systems), watched just before they're needed
 
-- Before 12/7: ranking (multi-objective, user behavior sequence modeling)
-- Before 12/8: generative recommendation (HSTU, TIGER semantic IDs)
+- Ranking (multi-objective, user behavior sequence modeling): any time, the ranker is built
+- Before 12/7: generative recommendation (HSTU, TIGER semantic IDs)
 - From 12/14: overview, metrics, A/B testing
