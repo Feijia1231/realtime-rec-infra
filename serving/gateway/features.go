@@ -32,12 +32,12 @@ func sessionFromHash(h map[string]string, nowMs int64) *pb.SessionFeatures {
 	}
 	s := &pb.SessionFeatures{
 		Found:            true,
-		LastTs:           atoi64(h["last_ts"]),
-		Clicks_30M:       int32(atoi64(h["clicks_30m"])),
-		Carts_30M:        int32(atoi64(h["carts_30m"])),
-		Orders_30M:       int32(atoi64(h["orders_30m"])),
-		DistinctAids_30M: int32(atoi64(h["distinct_aids_30m"])),
-		MeanGapS_30M:     atof(h["mean_gap_s_30m"], -1),
+		LastTs:           num(h, "last_ts"),
+		Clicks_30M:       int32(num(h, "clicks_30m")),
+		Carts_30M:        int32(num(h, "carts_30m")),
+		Orders_30M:       int32(num(h, "orders_30m")),
+		DistinctAids_30M: int32(num(h, "distinct_aids_30m")),
+		MeanGapS_30M:     numf(h, "mean_gap_s_30m", -1),
 		LastAids:         parseAids(h["last_aids"]),
 	}
 	// Redis holds the window "as of the last event". With no event for 30 min every
@@ -76,22 +76,29 @@ func lastClosedWindowEnd(nowMs int64) int64 {
 }
 
 // merge: recent aids first (most recent first), then trending, no duplicates, at most k.
+// An aid found by both channels is listed once, tagged with both (Sources).
 func merge(recent []int64, trending []*pb.Candidate, k int) []*pb.Candidate {
 	out := make([]*pb.Candidate, 0, k)
-	seen := make(map[int64]bool, k)
+	byAid := make(map[int64]*pb.Candidate, k)
 	for i := len(recent) - 1; i >= 0 && len(out) < k; i-- { // last_aids is oldest first
-		if !seen[recent[i]] {
-			seen[recent[i]] = true
-			out = append(out, &pb.Candidate{Aid: recent[i], Source: pb.Source_SOURCE_RECENT})
+		if byAid[recent[i]] == nil {
+			c := &pb.Candidate{Aid: recent[i], Source: pb.Source_SOURCE_RECENT,
+				Sources: []pb.Source{pb.Source_SOURCE_RECENT}}
+			byAid[c.Aid] = c
+			out = append(out, c)
 		}
 	}
-	for _, c := range trending {
-		if len(out) >= k {
-			break
+	for _, t := range trending { // keep scanning after out is full: overlaps still get tagged
+		if c := byAid[t.Aid]; c != nil {
+			if c.Source == pb.Source_SOURCE_RECENT && len(c.Sources) == 1 {
+				c.Sources = append(c.Sources, pb.Source_SOURCE_TRENDING)
+				c.Score = t.Score
+			}
+			continue
 		}
-		if !seen[c.Aid] {
-			seen[c.Aid] = true
-			out = append(out, c)
+		if len(out) < k {
+			byAid[t.Aid] = t // shared with the cache: never modified, only read
+			out = append(out, t)
 		}
 	}
 	return out
@@ -111,14 +118,20 @@ func parseAids(s string) []int64 {
 	return out
 }
 
-func atoi64(s string) int64 {
-	v, _ := strconv.ParseInt(s, 10, 64)
+// num / numf parse a hash field. A malformed value reads as the default instead of
+// failing the request, but it is counted: corrupt data must not stay silent.
+func num(h map[string]string, field string) int64 {
+	v, err := strconv.ParseInt(h[field], 10, 64)
+	if err != nil {
+		parseErrors.WithLabelValues(field).Inc()
+	}
 	return v
 }
 
-func atof(s string, def float64) float64 {
-	v, err := strconv.ParseFloat(s, 64)
+func numf(h map[string]string, field string, def float64) float64 {
+	v, err := strconv.ParseFloat(h[field], 64)
 	if err != nil {
+		parseErrors.WithLabelValues(field).Inc()
 		return def
 	}
 	return v

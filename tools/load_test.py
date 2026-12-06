@@ -56,6 +56,14 @@ def redis_mem() -> tuple[int, int]:
     return used, keys
 
 
+def count_keys(pattern: str) -> int:
+    """SCAN, not KEYS: KEYS blocks Redis for the whole walk over ~14.6M keys, and in run 1
+    it ran after Redis had died and reported 0. Returns -1 if Redis can't be scanned."""
+    r = subprocess.run(["docker", "exec", "rri-redis", "redis-cli", "--scan", "--pattern", pattern,
+                        "--count", "10000"], capture_output=True, text=True)
+    return len(r.stdout.splitlines()) if r.returncode == 0 else -1
+
+
 def topic_size() -> int:
     out = kafka("kafka-get-offsets.sh", "--topic", TOPIC)
     return sum(int(l.rsplit(":", 1)[1]) for l in out.splitlines() if l.startswith(TOPIC + ":"))
@@ -131,7 +139,7 @@ def main() -> None:
     errors = len(re.findall(r"Exception|Traceback", text))
     batch, n = consumed("sessions")
     used, keys = redis_mem()
-    sess_keys = int(redis_cli("eval", "return #redis.call('keys','sess:*')", "0").strip() or 0)
+    sess_keys = count_keys("sess:*")
     res = {
         "started_bjt": started, "finished_bjt": now_bjt(), "events_in_kafka": total,
         "replay_s": round(replay_s), "replay_events_per_s": round(total / replay_s),
@@ -176,7 +184,7 @@ Status: **{'completed' if ok else 'INCOMPLETE - see logs/load_test_job.log'}**
 | Item-batch time p50 | {r['items_batch_s_p50']} s |
 | Max consumer lag (sampled every 30 s) | {r['max_lag']:,} events |
 | Redis memory at end / peak | {r['redis_used_mb']:,} MB / {r['redis_peak_mb']:,} MB |
-| Redis keys (of which sessions) | {r['redis_keys']:,} ({r['session_keys']:,}) |
+| Redis keys (of which sessions, -1 = could not scan) | {r['redis_keys']:,} ({r['session_keys']:,}) |
 | Redis bytes per key | {r['redis_bytes_per_key']} |
 | State store size (sessions / items / log) | {r['state_store_mb']['sessions']} / {r['state_store_mb']['items']} / {r['state_store_mb']['log']} MB |
 | Event log (Parquet) | {r['event_log_mb']:,} MB |

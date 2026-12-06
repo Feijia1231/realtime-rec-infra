@@ -13,6 +13,7 @@ import (
 type server struct {
 	pb.UnimplementedRecommenderServer
 	rdb          *redis.Client
+	br           *breaker // shared with the trending cache: one Redis, one health state
 	trending     *trendingCache
 	redisTimeout time.Duration // one budget for all Redis calls of a request
 	defaultK     int
@@ -34,10 +35,20 @@ func (s *server) Recommend(ctx context.Context, req *pb.RecommendRequest) (*pb.R
 	defer cancel()
 
 	// 1. Session features. On any Redis failure: serve it as a new session.
-	h, err := s.rdb.HGetAll(rctx, "sess:"+strconv.FormatInt(req.SessionId, 10)).Result()
-	observeRedis("hgetall", t0, err)
 	var sess *pb.SessionFeatures
+	var h map[string]string
+	var err error
+	allowed := s.br.allow()
+	if allowed {
+		h, err = s.rdb.HGetAll(rctx, "sess:"+strconv.FormatInt(req.SessionId, 10)).Result()
+		observeRedis("hgetall", t0, err)
+		s.br.record(isFailure(err))
+	}
 	switch {
+	case !allowed: // breaker open: Redis is known to be down, don't wait for it
+		sess = sessionFromHash(nil, now)
+		reasons = append(reasons, "session_breaker_open")
+		sessions.WithLabelValues("breaker_open").Inc()
 	case err != nil:
 		sess = sessionFromHash(nil, now)
 		reasons = append(reasons, "session_"+redisErrKind(err))

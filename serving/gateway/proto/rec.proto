@@ -21,7 +21,10 @@ message RecommendRequest {
 message Candidate {
   int64 aid = 1;
   Source source = 2;
-  double score = 3;  // trending score; 0 for recent aids
+  double score = 3;  // trending score if trending retrieved it, else 0
+  // Every channel that retrieved this aid (source is the first). Per-channel evaluation
+  // needs all of them: an aid found by recent AND trending is a hit for both.
+  repeated Source sources = 4;
 }
 
 enum Source {

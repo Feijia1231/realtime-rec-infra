@@ -5,6 +5,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus/testutil"
+
 	pb "github.com/Feijia1231/realtime-rec-infra/serving/gateway/recpb"
 )
 
@@ -99,5 +101,32 @@ func TestMergeRecentFirstNoDuplicates(t *testing.T) {
 	}
 	if n := len(merge([]int64{1, 2, 3}, trend, 2)); n != 2 {
 		t.Fatalf("k not respected: %d", n)
+	}
+}
+
+func TestMergeTagsEveryChannel(t *testing.T) {
+	trend := []*pb.Candidate{{Aid: 7, Source: pb.Source_SOURCE_TRENDING, Score: 9}, {Aid: 101, Source: pb.Source_SOURCE_TRENDING, Score: 5}}
+	got := merge([]int64{101, 205}, trend, 2) // k=2: full with recent aids, trending 101 still tags
+	if len(got) != 2 || got[1].Aid != 101 {
+		t.Fatalf("got %v", got)
+	}
+	if s := got[1].Sources; len(s) != 2 || s[1] != pb.Source_SOURCE_TRENDING || got[1].Score != 5 {
+		t.Fatalf("101 was retrieved by both channels: %v", s)
+	}
+	if trend[1].Sources != nil {
+		t.Fatal("cached trending candidates must not be modified")
+	}
+}
+
+func TestMalformedFieldIsCountedNotFatal(t *testing.T) {
+	h := hash(ms("2022-08-28T10:00:00Z"))
+	h["clicks_30m"] = "abc"
+	before := testutil.ToFloat64(parseErrors.WithLabelValues("clicks_30m"))
+	s := sessionFromHash(h, ms("2022-08-28T10:05:00Z"))
+	if s.Clicks_30M != 0 || s.Carts_30M != 1 {
+		t.Fatalf("got %+v", s)
+	}
+	if testutil.ToFloat64(parseErrors.WithLabelValues("clicks_30m")) != before+1 {
+		t.Fatal("parse error not counted")
 	}
 }

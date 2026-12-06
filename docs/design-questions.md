@@ -183,13 +183,20 @@ Open (next):
   - Circuit breaker. Your arithmetic: Redis down 10 min at 1,000 req/s with a 50 ms timeout = 600,000 requests x 50 ms = 30,000 s (8.3 h) of total waiting. Your fix: a maximum wait (that is the timeout, which every request still pays). Correction: after repeated failures stop calling Redis for a while (open), then let one request probe (half-open), close on success.
   - Features from the future (`last_ts` > request time, e.g. request 14:00, `last_ts` 14:11). Your answer: offline evaluation would be far from reality. More precisely: `last_aids` at 14:11 contains the very items clicked between 14:00 and 14:11, i.e. the answers the 12/10 evaluation asks us to predict. Recall would look much better offline than it can ever be online (look-ahead leakage), so the gateway serves such a request as a new session (`session_from_future`).
   - Lesson from testing: with snapshots off, restarting Redis = emptying Redis (4.4 GB of features). Use `docker pause` for outage tests; a real restart needs a rebuild (replay).
-- Found while reading the code (2026-12-05), to fix:
+- Found while reading the code (2026-12-05); all fixed except the recent-aid quota (12/7):
   - Window boundary: the draft used `now - last_ts > 30 min`; Spark keeps (t - 30 min, t], so an event exactly 30 min old is out. Fixed to `>=` (test `TestWindowBoundaryMatchesSpark`).
   - A malformed number in Redis parses as 0 without an error: no crash, but silent. Add a parse-error metric.
   - An aid retrieved by both channels is tagged only with the first (recent), which undercounts trending in the per-channel evaluation. Tag every channel.
   - Recent aids fill all k slots: a session idle for 3 days with 20 last aids gets 0 trending items. Needs a per-channel quota and/or an age cutoff (measured); do it on 12/7 with the third channel.
   - When a cached trending window expires, every concurrent request reads Redis for the same list (cache stampede), right when Redis may be slow. Let one request read and the others wait for it (singleflight).
   - Trending fallback freshness depends on steady traffic: live, `lastGood` is refreshed every 30 s; in a sparse test it can be any old window.
+- Fixes, measured 2026-12-05 (idle machine, one client, `docker pause` for the outage):
+  - Circuit breaker (`breaker.go`): opens after 5 consecutive Redis failures, stays open 1 s, then lets one probe through (half-open). With 5 ms timeout: normal 5,000 requests p50 0.19 ms, p99 0.48 ms, 1 degraded (a timeout, 0.02%). Redis paused, 2,000 requests: all degraded, p50 0.05 ms (5 requests paid the 5 ms timeout, then the breaker opened). Unpaused: the first probe after the cooldown closed it; 2,000 requests, 0 degraded.
+  - Singleflight for trending reads: one Redis read per expired window, with its own budget; waiting requests leave at their own deadline with the fallback.
+  - `Candidate.sources` lists every channel (proto field 4). Live check: session 4362779 got aid 1125638 tagged recent + trending.
+  - `gateway_parse_errors_total{field}` counts malformed fields (value read as 0 / default).
+  - `tools/load_test.py` counts session keys with SCAN instead of KEYS.
+  - Code questions. Why let only one probe through after the cooldown? Your answer: a Redis that just came back could be knocked over again. Correct: opening for everyone at once lets the backlog hit it, it fails, the breaker reopens (flapping). Why is a missing key (`redis.Nil`) not a failure? Your answer: every new user would count as a failure and the breaker would open for no reason. Correct: `nil` is a healthy answer; counting it would open the breaker on a few new sessions in a row, and more often the more new users arrive.
 
 ## Study questions (answer while building)
 

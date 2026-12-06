@@ -33,6 +33,8 @@ func main() {
 	k := flag.Int("k", 100, "default number of candidates")
 	trendingN := flag.Int("trending-n", 200, "top-n trending items read per window")
 	trendingTTL := flag.Duration("trending-ttl", 30*time.Second, "re-read a cached trending window after this")
+	brThreshold := flag.Int("breaker-threshold", 5, "consecutive Redis failures that open the circuit breaker")
+	brCooldown := flag.Duration("breaker-cooldown", time.Second, "how long the breaker stays open before one probe")
 	flag.Parse()
 
 	rdb := redis.NewClient(&redis.Options{
@@ -42,7 +44,13 @@ func main() {
 		DialTimeout:           *redisTimeout,
 	})
 
-	s := &server{rdb: rdb, trending: newTrendingCache(rdb, *trendingN, *trendingTTL),
+	br := newBreaker(*brThreshold, *brCooldown)
+	br.onChange = func(from, to breakerState) {
+		breakerStateGauge.Set(float64(to))
+		breakerTransitions.WithLabelValues(to.String()).Inc()
+		log.Printf("redis breaker %s -> %s", from, to)
+	}
+	s := &server{rdb: rdb, br: br, trending: newTrendingCache(rdb, br, *trendingN, *trendingTTL, *redisTimeout),
 		redisTimeout: *redisTimeout, defaultK: *k}
 
 	lis, err := net.Listen("tcp", *addr)

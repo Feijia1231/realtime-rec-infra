@@ -25,6 +25,15 @@ var (
 		Name: "gateway_request_seconds", Help: "Server-side Recommend latency.",
 		Buckets: prometheus.ExponentialBuckets(0.0001, 2, 16), // 0.1 ms .. ~3.3 s
 	})
+	parseErrors = promauto.NewCounterVec(prometheus.CounterOpts{
+		Name: "gateway_parse_errors_total", Help: "Malformed or missing session fields read from Redis.",
+	}, []string{"field"})
+	breakerStateGauge = promauto.NewGauge(prometheus.GaugeOpts{
+		Name: "gateway_redis_breaker_state", Help: "Redis circuit breaker: 0 closed, 1 open, 2 half-open.",
+	})
+	breakerTransitions = promauto.NewCounterVec(prometheus.CounterOpts{
+		Name: "gateway_redis_breaker_transitions_total", Help: "Circuit breaker state changes by new state.",
+	}, []string{"to"})
 	redisLatency = promauto.NewHistogramVec(prometheus.HistogramOpts{
 		Name: "gateway_redis_seconds", Help: "Redis call latency by operation and result.",
 		Buckets: prometheus.ExponentialBuckets(0.00005, 2, 16), // 50 us .. ~1.6 s
@@ -58,4 +67,10 @@ func redisErrKind(err error) string {
 func isNetTimeout(err error) bool {
 	var ne net.Error
 	return errors.As(err, &ne) && ne.Timeout()
+}
+
+// isFailure: errors that say Redis is unhealthy. A missing key (redis.Nil) is a normal answer.
+func isFailure(err error) bool {
+	k := redisErrKind(err)
+	return k == "timeout" || k == "error"
 }

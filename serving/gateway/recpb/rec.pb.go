@@ -134,10 +134,13 @@ func (x *RecommendRequest) GetK() int32 {
 }
 
 type Candidate struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Aid           int64                  `protobuf:"varint,1,opt,name=aid,proto3" json:"aid,omitempty"`
-	Source        Source                 `protobuf:"varint,2,opt,name=source,proto3,enum=rec.v1.Source" json:"source,omitempty"`
-	Score         float64                `protobuf:"fixed64,3,opt,name=score,proto3" json:"score,omitempty"` // trending score; 0 for recent aids
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	Aid    int64                  `protobuf:"varint,1,opt,name=aid,proto3" json:"aid,omitempty"`
+	Source Source                 `protobuf:"varint,2,opt,name=source,proto3,enum=rec.v1.Source" json:"source,omitempty"`
+	Score  float64                `protobuf:"fixed64,3,opt,name=score,proto3" json:"score,omitempty"` // trending score if trending retrieved it, else 0
+	// Every channel that retrieved this aid (source is the first). Per-channel evaluation
+	// needs all of them: an aid found by recent AND trending is a hit for both.
+	Sources       []Source `protobuf:"varint,4,rep,packed,name=sources,proto3,enum=rec.v1.Source" json:"sources,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -191,6 +194,13 @@ func (x *Candidate) GetScore() float64 {
 		return x.Score
 	}
 	return 0
+}
+
+func (x *Candidate) GetSources() []Source {
+	if x != nil {
+		return x.Sources
+	}
+	return nil
 }
 
 // Features as the gateway used them, after the staleness rules.
@@ -465,11 +475,12 @@ const file_rec_proto_rawDesc = "" +
 	"session_id\x18\x01 \x01(\x03R\tsessionId\x12\x1d\n" +
 	"\n" +
 	"request_ts\x18\x02 \x01(\x03R\trequestTs\x12\f\n" +
-	"\x01k\x18\x03 \x01(\x05R\x01k\"[\n" +
+	"\x01k\x18\x03 \x01(\x05R\x01k\"\x85\x01\n" +
 	"\tCandidate\x12\x10\n" +
 	"\x03aid\x18\x01 \x01(\x03R\x03aid\x12&\n" +
 	"\x06source\x18\x02 \x01(\x0e2\x0e.rec.v1.SourceR\x06source\x12\x14\n" +
-	"\x05score\x18\x03 \x01(\x01R\x05score\"\x9d\x02\n" +
+	"\x05score\x18\x03 \x01(\x01R\x05score\x12(\n" +
+	"\asources\x18\x04 \x03(\x0e2\x0e.rec.v1.SourceR\asources\"\x9d\x02\n" +
 	"\x0fSessionFeatures\x12\x14\n" +
 	"\x05found\x18\x01 \x01(\bR\x05found\x12\x12\n" +
 	"\x04idle\x18\x02 \x01(\bR\x04idle\x12\x17\n" +
@@ -528,16 +539,17 @@ var file_rec_proto_goTypes = []any{
 }
 var file_rec_proto_depIdxs = []int32{
 	0, // 0: rec.v1.Candidate.source:type_name -> rec.v1.Source
-	2, // 1: rec.v1.RecommendResponse.candidates:type_name -> rec.v1.Candidate
-	3, // 2: rec.v1.RecommendResponse.session:type_name -> rec.v1.SessionFeatures
-	4, // 3: rec.v1.RecommendResponse.context:type_name -> rec.v1.ContextFeatures
-	1, // 4: rec.v1.Recommender.Recommend:input_type -> rec.v1.RecommendRequest
-	5, // 5: rec.v1.Recommender.Recommend:output_type -> rec.v1.RecommendResponse
-	5, // [5:6] is the sub-list for method output_type
-	4, // [4:5] is the sub-list for method input_type
-	4, // [4:4] is the sub-list for extension type_name
-	4, // [4:4] is the sub-list for extension extendee
-	0, // [0:4] is the sub-list for field type_name
+	0, // 1: rec.v1.Candidate.sources:type_name -> rec.v1.Source
+	2, // 2: rec.v1.RecommendResponse.candidates:type_name -> rec.v1.Candidate
+	3, // 3: rec.v1.RecommendResponse.session:type_name -> rec.v1.SessionFeatures
+	4, // 4: rec.v1.RecommendResponse.context:type_name -> rec.v1.ContextFeatures
+	1, // 5: rec.v1.Recommender.Recommend:input_type -> rec.v1.RecommendRequest
+	5, // 6: rec.v1.Recommender.Recommend:output_type -> rec.v1.RecommendResponse
+	6, // [6:7] is the sub-list for method output_type
+	5, // [5:6] is the sub-list for method input_type
+	5, // [5:5] is the sub-list for extension type_name
+	5, // [5:5] is the sub-list for extension extendee
+	0, // [0:5] is the sub-list for field type_name
 }
 
 func init() { file_rec_proto_init() }
