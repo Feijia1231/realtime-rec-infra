@@ -14,10 +14,10 @@ Daily throughout: LeetCode, applications.
 | 12/5 | Go gRPC gateway (minimal): Redis session/item features, recent + trending retrieval, fallbacks, context features, metrics | done 12/6 (Q11); concurrency fixes: failure-ratio breaker, warm pool |
 | 12/6 | README (architecture, how to run, drill / load-test / gateway results) | done (repo stays private for now) |
 | 12/6 | Evaluation set (100k week-4 sessions, random cut) + baseline recall; co-visitation channel (weeks 1-3) and its marginal gain | done (Q10) |
-| **12/6 (today)** | Point-in-time backfill of training features, reusing `session_features.update()` and `item_counts()`; training candidates from recent + co-visitation + trending. Co-visitation into the gateway as the third channel (with per-channel quotas) if time allows, else 12/7 | |
-| **12/7** | LightGBM pre-ranker (Top 200); evaluation: retrieval recall vs ranking quality, separately; **Milestone 2**: online/offline consistency check on logged features, simplified release gate + rollback (model and config versioned together), A/B experiment design doc (design only, no results) | |
-| **12/8** | **Generative recommender, training** (option C, decided 12/6): semantic ids from co-visitation clusters, then a small decoder-only model over session sequences (Q12), trained on the Mac with Ray Data + Ray Train (time 100 steps first; ICE H100 if an epoch takes more than a night); offline recall as a 4th retrieval channel (generative retrieval, beam search) and its marginal gain on the week-4 set; its score as a LightGBM feature | |
-| 12/9 | **Generative recommender, serving**: incremental decoding with a per-session KV cache (only new events are prefilled), dynamic batching, ONNX if it fits; into the gateway with timeouts and fallback; measure prefill saved, latency, throughput under replayed session traffic | |
+| 12/6 | Point-in-time backfill (Q13); LightGBM LambdaRank rankers (Q14); retrieval vs ranking evaluated separately; ablation of more data / type features | done |
+| **12/6 (today)** | **Milestone 2** (part 1): online/offline consistency check (gateway features vs backfill code on the same sessions and times), release gate + rollback (model and config versioned together). Then LeetCode and resume | |
+| **12/7** | **Generative recommender**: semantic ids from co-visitation clusters, small decoder-only model on the Mac (Ray Train), 4th retrieval channel + marginal gain; serving with per-session KV cache, dynamic batching, gateway integration with fallback. A/B experiment design doc (design only). Co-visitation into the gateway with per-channel quotas | |
+| 12/8-12/9 | Overflow from 12/7 (the generative model was planned as two days) | |
 | 12/10 | Exam: no project work | |
 | 12/11 | Buffer; README and retro. **Project ends** | |
 | 12/12-12/13 | vllm-gr trace-driven workload experiment (read #970 code first); reuses the 12/9 KV-cache measurements and the OTTO replayer | |
