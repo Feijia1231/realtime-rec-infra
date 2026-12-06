@@ -8,12 +8,13 @@ Channels mirror the gateway (serving/gateway/features.go), computed as of reques
     trending  top 200 of the last closed hour, score = clicks + 11.5 carts + 38.2 orders
     merged    recent first, then trending, unique, first K (the gateway's merge)
 
-    python eval/recall.py                     # baseline: recent, trending, merged
-Writes eval/results/baseline.json.
+    python eval/recall.py                                          # baseline -> eval/results/baseline.json
+    python eval/recall.py --covis data/covis/covis_top20.parquet   # + co-visitation variants -> covis.json
 """
 
 from __future__ import annotations
 
+import argparse
 import json
 import math
 import sys
@@ -90,27 +91,89 @@ def merge(recent: list[int], trending: list[int], k: int) -> list[int]:
     return unique(recent + trending)[:k]
 
 
+def merge_channels(channels: list[list[int]], k: int) -> list[int]:
+    """Concatenate channels in priority order, unique, first k (gateway merge, any number of channels)."""
+    return unique([a for ch in channels for a in ch])[:k]
+
+
+def recency_weight(i: int, slots: int = 20) -> float:
+    """Most recent aid 1.0, falling linearly to 0.1 for the 20th."""
+    return 1.0 - 0.9 * i / (slots - 1)
+
+
+def covis_channel(recent: list[list[int]], neighbours: dict[int, tuple[list[int], list[float]]],
+                  recency: bool, normalize: bool, n_out: int = 200) -> list[list[int]]:
+    """Q10 scoring: for each recent aid (most recent first), add its neighbours' scores;
+    optional recency weight per recent aid; optional normalisation of each aid's neighbour
+    scores by its best neighbour, so a popular aid's big counts don't drown the others."""
+    out = []
+    for aids in recent:
+        acc: dict[int, float] = {}
+        for i, a in enumerate(aids):
+            nb = neighbours.get(a)
+            if nb is None:
+                continue
+            nbs, scores = nb
+            top = scores[0] if normalize and scores[0] > 0 else 1.0
+            rw = recency_weight(i) if recency else 1.0
+            for b, sc in zip(nbs, scores):
+                acc[b] = acc.get(b, 0.0) + rw * sc / top
+        out.append([b for b, _ in sorted(acc.items(), key=lambda x: (-x[1], x[0]))[:n_out]])
+    return out
+
+
+def load_neighbours(path: str, by: str, aids: set[int]) -> dict[int, tuple[list[int], list[float]]]:
+    """aid -> (neighbours best first, scores) for the aids we need only."""
+    t = (pl.scan_parquet(path).filter((pl.col("by") == by) & pl.col("aid").is_in(list(aids)))
+         .sort(["aid", by], descending=[False, True])
+         .group_by("aid", maintain_order=True).agg("nb", pl.col(by).cast(pl.Float64).alias("s"))
+         .collect())
+    return {a: (nb, sc) for a, nb, sc in t.iter_rows()}
+
+
+def table(results: dict) -> None:
+    print(f"{'':>6} {'channel':>34} {'clicks':>8} {'carts':>8} {'orders':>8}")
+    for k, chans in results.items():
+        for name, r in chans.items():
+            print(f"{k:>6} {name:>34} {r['clicks']['recall']:>8.4f} {r['carts']['recall']:>8.4f} {r['orders']['recall']:>8.4f}")
+
+
 def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--covis", default="", help="co-visitation table (offline/covis.py); empty = baseline only")
+    args = ap.parse_args()
+
     eval_df = pl.read_parquet("data/eval/week4_eval.parquet")
     wins = [last_closed_window_end(t) for t in eval_df["request_ts"]]
-    table = trending_table("data/parquet/train_events.parquet", set(wins))
+    table_ = trending_table("data/parquet/train_events.parquet", set(wins))
     recent = recent_channel(eval_df)
-    trending = [list(table.get(w, [])) for w in wins]
+    trending = [list(table_.get(w, [])) for w in wins]
 
     results = {}
     for k in KS:
         results[f"@{k}"] = {
             "recent": recall(recent, eval_df, k),
             "trending": recall(trending, eval_df, k),
-            "merged": recall([merge(r, t, k) for r, t in zip(recent, trending)], eval_df, k),
+            "recent+trending": recall([merge(r, t, k) for r, t in zip(recent, trending)], eval_df, k),
         }
-    print(f"{'':>10} {'channel':>9} {'clicks':>8} {'carts':>8} {'orders':>8}")
-    for k, chans in results.items():
-        for name, r in chans.items():
-            print(f"{k:>10} {name:>9} {r['clicks']['recall']:>8.4f} {r['carts']['recall']:>8.4f} {r['orders']['recall']:>8.4f}")
-    n = results["@20"]["merged"]
+
+    if args.covis:
+        need = {a for r in recent for a in r}
+        for by in ("n", "w"):
+            nbs = load_neighbours(args.covis, by, need)
+            for recency in (False, True):
+                for normalize in (False, True):
+                    name = f"covis[{by}{',recency' if recency else ''}{',norm' if normalize else ''}]"
+                    cv = covis_channel(recent, nbs, recency, normalize)
+                    for k in KS:
+                        results[f"@{k}"][name] = recall(cv, eval_df, k)
+                        results[f"@{k}"]["recent+" + name + "+trending"] = recall(
+                            [merge_channels([r, c, t], k) for r, c, t in zip(recent, cv, trending)], eval_df, k)
+
+    table(results)
+    n = results["@20"]["recent+trending"]
     print("sessions with answers: " + ", ".join(f"{t} {n[t]['sessions']:,} (se {n[t]['se']})" for t in n))
-    out = Path("eval/results/baseline.json")
+    out = Path("eval/results/" + ("covis.json" if args.covis else "baseline.json"))
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(results, indent=1))
 

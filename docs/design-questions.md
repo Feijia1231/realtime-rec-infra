@@ -166,6 +166,28 @@ write, restart, and check that no counter is double-counted.
 
   - Reading: almost half of ordered items were already viewed in the session; site-wide trending covers ~4% even at 200; ~70% of next clicks are items neither channel finds (new to the user), the gap co-visitation and embeddings have to fill.
   - Code questions. Recent's cart recall drops from 0.2465 @20 to 0.2451 @50 with identical candidates: your answer: the denominator grows. Correct: min(K, answers) is larger for sessions with more than 20 carts. A request at 10:50 reads the window ending 10:00 (events 09:00-10:00), never events after the request: your answer: no look-ahead. Correct. Why sort session ids before sampling: your answer: otherwise the order isn't fixed. Correct: `group_by` output order varies between runs, so the same seed would pick different sessions and results wouldn't be reproducible.
+- Co-visitation build (decided 2026-12-06). Weeks 1-3: 163,955,181 events, 11,098,528 sessions, 1,825,499 aids. Pairs within 24 h, estimated from 20,000 sampled sessions x 555: ~4.4e9 raw, ~1.7e9 unique per session; at ~12 bytes a pair ~20 GB, more than the machine can hold.
+  - How to split? Your answer: by aid A. Correct: all pairs of A are in one part, so each part's top-K neighbours are final. Splitting by session leaves partial counts that must be summed across parts, which is the 20 GB table again.
+  - A pair repeated in one session? Your answer: once. Score = number of sessions with A and B within 24 h (unweighted), or the sum over sessions of the heaviest type of B (weighted: click 1, cart 11.5, order 38.2, the trending weights). Both are built and compared on recall.
+  - Where to keep the table? Your answer: in the gateway's memory. 1.83M aids x 20 neighbours = ~36.5M entries x 8 bytes = ~290 MB; no network hop and no load on the nearly full Redis. Cost: one copy per gateway instance, loaded at startup, reloaded when the offline job rebuilds it.
+- Request-time scoring (decided 2026-12-06). Your answers: add the scores of a neighbour found from several recent aids; weigh recent aids by recency; normalise first. Implemented as: sum over recent aids; recency weight 1.0 for the most recent falling linearly to 0.1 for the 20th; each aid's neighbour scores divided by its best neighbour's score. Whether recency and normalisation help was measured, not assumed.
+- Co-visitation results (measured 2026-12-06, `offline/covis.py`, `eval/recall.py --covis`, `eval/results/covis.json`):
+  - Build: 1,089,316,162 distinct (A, B) pairs from weeks 1-3, 50 parts by aid, 140 s, peak memory 8.2 GB; top 20 per aid for 1,820,491 aids, 322 MB Parquet (both scores).
+  - Best merged (recent + co-visitation + trending), against recent + trending:
+
+    | K | variant | clicks | carts | orders |
+    |---|---|---|---|---|
+    | 20 | baseline | 0.2820 | 0.2490 | 0.4891 |
+    | 20 | n, recency, norm | **0.3777** | **0.2962** | 0.5185 |
+    | 20 | w, recency, norm | 0.3589 | 0.2986 | **0.5232** |
+    | 200 | baseline | 0.2988 | 0.2641 | 0.5013 |
+    | 200 | n, recency, norm | **0.4668** | 0.3877 | 0.5873 |
+    | 200 | w | 0.4352 | 0.3876 | **0.5918** |
+
+  - Marginal gain of co-visitation @20: clicks +9.6 points, carts +4.7, orders +2.9; @200: +16.8, +12.4, +8.6.
+  - Recency + normalisation help at small K (n @20 clicks 0.3686 -> 0.3777, orders 0.5122 -> 0.5185) and stop mattering at K=200 (all variants within 0.1 point): with 200 slots most neighbours fit anyway, so order matters less.
+  - Session count (n) is clearly better for clicks (@20 0.3777 vs 0.3589, se 0.14). Type-weighted (w) is ahead for orders by ~0.5 point at @20 and @200, inside the order standard error (0.57), so not shown to be better.
+  - Decision (v1): n with recency and normalisation. Separate click and buy tables are a possible later step.
 
 ## Q11. Gateway: reading features from Redis (status: in progress, 2026-12-05)
 

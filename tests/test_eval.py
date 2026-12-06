@@ -41,3 +41,17 @@ def test_merge_matches_gateway():
     assert merge([333, 205, 101], [333, 7], 10) == [333, 205, 101, 7]
     assert merge([1, 2, 3], [7], 2) == [1, 2]
     assert last_closed_window_end(3 * 3_600_000 + 5) == 3 * 3_600_000
+
+
+def test_covis_scoring_sum_recency_norm():
+    from eval.recall import covis_channel
+    nbs = {1: ([7, 8], [100.0, 50.0]),   # recent aid 1 (most recent): a popular item, big counts
+           2: ([9, 7], [4.0, 2.0])}      # recent aid 2: a niche item, small counts
+    # plain sum: 7 = 100 + 2 = 102 > 8 = 50 > 9 = 4
+    assert covis_channel([[1, 2]], nbs, recency=False, normalize=False)[0] == [7, 8, 9]
+    # normalised: 7 = 1 + 0.5, 9 = 1.0, 8 = 0.5 -> the niche aid's best neighbour moves up
+    assert covis_channel([[1, 2]], nbs, recency=False, normalize=True)[0] == [7, 9, 8]
+    # recency: aid 2 is one step older (weight 0.9526): 9 = 0.9526 still beats 8 = 0.5;
+    # 7 = 1.0 + 0.9526 x 0.5
+    assert covis_channel([[1, 2]], nbs, recency=True, normalize=True)[0] == [7, 9, 8]
+    assert covis_channel([[3]], nbs, recency=True, normalize=True)[0] == []   # no neighbours

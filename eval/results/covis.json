@@ -1,0 +1,977 @@
+{
+ "@20": {
+  "recent": {
+   "clicks": {
+    "recall": 0.2786,
+    "sessions": 98044,
+    "se": 0.0014
+   },
+   "carts": {
+    "recall": 0.2465,
+    "sessions": 17197,
+    "se": 0.0033
+   },
+   "orders": {
+    "recall": 0.4874,
+    "sessions": 7747,
+    "se": 0.0057
+   }
+  },
+  "trending": {
+   "clicks": {
+    "recall": 0.0114,
+    "sessions": 98044,
+    "se": 0.0003
+   },
+   "carts": {
+    "recall": 0.0119,
+    "sessions": 17197,
+    "se": 0.0008
+   },
+   "orders": {
+    "recall": 0.0096,
+    "sessions": 7747,
+    "se": 0.0011
+   }
+  },
+  "recent+trending": {
+   "clicks": {
+    "recall": 0.282,
+    "sessions": 98044,
+    "se": 0.0014
+   },
+   "carts": {
+    "recall": 0.249,
+    "sessions": 17197,
+    "se": 0.0033
+   },
+   "orders": {
+    "recall": 0.4891,
+    "sessions": 7747,
+    "se": 0.0057
+   }
+  },
+  "covis[n]": {
+   "clicks": {
+    "recall": 0.1521,
+    "sessions": 98044,
+    "se": 0.0011
+   },
+   "carts": {
+    "recall": 0.0991,
+    "sessions": 17197,
+    "se": 0.0023
+   },
+   "orders": {
+    "recall": 0.1192,
+    "sessions": 7747,
+    "se": 0.0037
+   }
+  },
+  "recent+covis[n]+trending": {
+   "clicks": {
+    "recall": 0.3686,
+    "sessions": 98044,
+    "se": 0.0015
+   },
+   "carts": {
+    "recall": 0.2882,
+    "sessions": 17197,
+    "se": 0.0035
+   },
+   "orders": {
+    "recall": 0.5122,
+    "sessions": 7747,
+    "se": 0.0057
+   }
+  },
+  "covis[n,norm]": {
+   "clicks": {
+    "recall": 0.1756,
+    "sessions": 98044,
+    "se": 0.0012
+   },
+   "carts": {
+    "recall": 0.1213,
+    "sessions": 17197,
+    "se": 0.0025
+   },
+   "orders": {
+    "recall": 0.1577,
+    "sessions": 7747,
+    "se": 0.0041
+   }
+  },
+  "recent+covis[n,norm]+trending": {
+   "clicks": {
+    "recall": 0.3736,
+    "sessions": 98044,
+    "se": 0.0015
+   },
+   "carts": {
+    "recall": 0.2929,
+    "sessions": 17197,
+    "se": 0.0035
+   },
+   "orders": {
+    "recall": 0.5157,
+    "sessions": 7747,
+    "se": 0.0057
+   }
+  },
+  "covis[n,recency]": {
+   "clicks": {
+    "recall": 0.1564,
+    "sessions": 98044,
+    "se": 0.0012
+   },
+   "carts": {
+    "recall": 0.1024,
+    "sessions": 17197,
+    "se": 0.0023
+   },
+   "orders": {
+    "recall": 0.1215,
+    "sessions": 7747,
+    "se": 0.0037
+   }
+  },
+  "recent+covis[n,recency]+trending": {
+   "clicks": {
+    "recall": 0.3702,
+    "sessions": 98044,
+    "se": 0.0015
+   },
+   "carts": {
+    "recall": 0.2892,
+    "sessions": 17197,
+    "se": 0.0035
+   },
+   "orders": {
+    "recall": 0.5129,
+    "sessions": 7747,
+    "se": 0.0057
+   }
+  },
+  "covis[n,recency,norm]": {
+   "clicks": {
+    "recall": 0.1863,
+    "sessions": 98044,
+    "se": 0.0012
+   },
+   "carts": {
+    "recall": 0.1294,
+    "sessions": 17197,
+    "se": 0.0026
+   },
+   "orders": {
+    "recall": 0.1645,
+    "sessions": 7747,
+    "se": 0.0042
+   }
+  },
+  "recent+covis[n,recency,norm]+trending": {
+   "clicks": {
+    "recall": 0.3777,
+    "sessions": 98044,
+    "se": 0.0015
+   },
+   "carts": {
+    "recall": 0.2962,
+    "sessions": 17197,
+    "se": 0.0035
+   },
+   "orders": {
+    "recall": 0.5185,
+    "sessions": 7747,
+    "se": 0.0057
+   }
+  },
+  "covis[w]": {
+   "clicks": {
+    "recall": 0.1364,
+    "sessions": 98044,
+    "se": 0.0011
+   },
+   "carts": {
+    "recall": 0.1104,
+    "sessions": 17197,
+    "se": 0.0024
+   },
+   "orders": {
+    "recall": 0.1505,
+    "sessions": 7747,
+    "se": 0.0041
+   }
+  },
+  "recent+covis[w]+trending": {
+   "clicks": {
+    "recall": 0.3545,
+    "sessions": 98044,
+    "se": 0.0015
+   },
+   "carts": {
+    "recall": 0.2934,
+    "sessions": 17197,
+    "se": 0.0035
+   },
+   "orders": {
+    "recall": 0.5187,
+    "sessions": 7747,
+    "se": 0.0057
+   }
+  },
+  "covis[w,norm]": {
+   "clicks": {
+    "recall": 0.1493,
+    "sessions": 98044,
+    "se": 0.0011
+   },
+   "carts": {
+    "recall": 0.1217,
+    "sessions": 17197,
+    "se": 0.0025
+   },
+   "orders": {
+    "recall": 0.1763,
+    "sessions": 7747,
+    "se": 0.0043
+   }
+  },
+  "recent+covis[w,norm]+trending": {
+   "clicks": {
+    "recall": 0.3552,
+    "sessions": 98044,
+    "se": 0.0015
+   },
+   "carts": {
+    "recall": 0.2947,
+    "sessions": 17197,
+    "se": 0.0035
+   },
+   "orders": {
+    "recall": 0.5199,
+    "sessions": 7747,
+    "se": 0.0057
+   }
+  },
+  "covis[w,recency]": {
+   "clicks": {
+    "recall": 0.1399,
+    "sessions": 98044,
+    "se": 0.0011
+   },
+   "carts": {
+    "recall": 0.1142,
+    "sessions": 17197,
+    "se": 0.0024
+   },
+   "orders": {
+    "recall": 0.1549,
+    "sessions": 7747,
+    "se": 0.0041
+   }
+  },
+  "recent+covis[w,recency]+trending": {
+   "clicks": {
+    "recall": 0.3558,
+    "sessions": 98044,
+    "se": 0.0015
+   },
+   "carts": {
+    "recall": 0.2951,
+    "sessions": 17197,
+    "se": 0.0035
+   },
+   "orders": {
+    "recall": 0.5194,
+    "sessions": 7747,
+    "se": 0.0057
+   }
+  },
+  "covis[w,recency,norm]": {
+   "clicks": {
+    "recall": 0.1563,
+    "sessions": 98044,
+    "se": 0.0012
+   },
+   "carts": {
+    "recall": 0.1288,
+    "sessions": 17197,
+    "se": 0.0026
+   },
+   "orders": {
+    "recall": 0.1809,
+    "sessions": 7747,
+    "se": 0.0044
+   }
+  },
+  "recent+covis[w,recency,norm]+trending": {
+   "clicks": {
+    "recall": 0.3589,
+    "sessions": 98044,
+    "se": 0.0015
+   },
+   "carts": {
+    "recall": 0.2986,
+    "sessions": 17197,
+    "se": 0.0035
+   },
+   "orders": {
+    "recall": 0.5232,
+    "sessions": 7747,
+    "se": 0.0057
+   }
+  }
+ },
+ "@50": {
+  "recent": {
+   "clicks": {
+    "recall": 0.2786,
+    "sessions": 98044,
+    "se": 0.0014
+   },
+   "carts": {
+    "recall": 0.2451,
+    "sessions": 17197,
+    "se": 0.0033
+   },
+   "orders": {
+    "recall": 0.4866,
+    "sessions": 7747,
+    "se": 0.0057
+   }
+  },
+  "trending": {
+   "clicks": {
+    "recall": 0.0188,
+    "sessions": 98044,
+    "se": 0.0004
+   },
+   "carts": {
+    "recall": 0.019,
+    "sessions": 17197,
+    "se": 0.001
+   },
+   "orders": {
+    "recall": 0.0165,
+    "sessions": 7747,
+    "se": 0.0014
+   }
+  },
+  "recent+trending": {
+   "clicks": {
+    "recall": 0.2868,
+    "sessions": 98044,
+    "se": 0.0014
+   },
+   "carts": {
+    "recall": 0.2523,
+    "sessions": 17197,
+    "se": 0.0033
+   },
+   "orders": {
+    "recall": 0.4919,
+    "sessions": 7747,
+    "se": 0.0057
+   }
+  },
+  "covis[n]": {
+   "clicks": {
+    "recall": 0.2228,
+    "sessions": 98044,
+    "se": 0.0013
+   },
+   "carts": {
+    "recall": 0.1627,
+    "sessions": 17197,
+    "se": 0.0028
+   },
+   "orders": {
+    "recall": 0.21,
+    "sessions": 7747,
+    "se": 0.0046
+   }
+  },
+  "recent+covis[n]+trending": {
+   "clicks": {
+    "recall": 0.4139,
+    "sessions": 98044,
+    "se": 0.0016
+   },
+   "carts": {
+    "recall": 0.3255,
+    "sessions": 17197,
+    "se": 0.0036
+   },
+   "orders": {
+    "recall": 0.5376,
+    "sessions": 7747,
+    "se": 0.0057
+   }
+  },
+  "covis[n,norm]": {
+   "clicks": {
+    "recall": 0.2377,
+    "sessions": 98044,
+    "se": 0.0014
+   },
+   "carts": {
+    "recall": 0.1802,
+    "sessions": 17197,
+    "se": 0.0029
+   },
+   "orders": {
+    "recall": 0.2441,
+    "sessions": 7747,
+    "se": 0.0049
+   }
+  },
+  "recent+covis[n,norm]+trending": {
+   "clicks": {
+    "recall": 0.4192,
+    "sessions": 98044,
+    "se": 0.0016
+   },
+   "carts": {
+    "recall": 0.333,
+    "sessions": 17197,
+    "se": 0.0036
+   },
+   "orders": {
+    "recall": 0.5459,
+    "sessions": 7747,
+    "se": 0.0057
+   }
+  },
+  "covis[n,recency]": {
+   "clicks": {
+    "recall": 0.2282,
+    "sessions": 98044,
+    "se": 0.0013
+   },
+   "carts": {
+    "recall": 0.1685,
+    "sessions": 17197,
+    "se": 0.0029
+   },
+   "orders": {
+    "recall": 0.2148,
+    "sessions": 7747,
+    "se": 0.0047
+   }
+  },
+  "recent+covis[n,recency]+trending": {
+   "clicks": {
+    "recall": 0.4171,
+    "sessions": 98044,
+    "se": 0.0016
+   },
+   "carts": {
+    "recall": 0.3286,
+    "sessions": 17197,
+    "se": 0.0036
+   },
+   "orders": {
+    "recall": 0.5385,
+    "sessions": 7747,
+    "se": 0.0057
+   }
+  },
+  "covis[n,recency,norm]": {
+   "clicks": {
+    "recall": 0.247,
+    "sessions": 98044,
+    "se": 0.0014
+   },
+   "carts": {
+    "recall": 0.188,
+    "sessions": 17197,
+    "se": 0.003
+   },
+   "orders": {
+    "recall": 0.2476,
+    "sessions": 7747,
+    "se": 0.0049
+   }
+  },
+  "recent+covis[n,recency,norm]+trending": {
+   "clicks": {
+    "recall": 0.4262,
+    "sessions": 98044,
+    "se": 0.0016
+   },
+   "carts": {
+    "recall": 0.3389,
+    "sessions": 17197,
+    "se": 0.0036
+   },
+   "orders": {
+    "recall": 0.5475,
+    "sessions": 7747,
+    "se": 0.0057
+   }
+  },
+  "covis[w]": {
+   "clicks": {
+    "recall": 0.1969,
+    "sessions": 98044,
+    "se": 0.0013
+   },
+   "carts": {
+    "recall": 0.1709,
+    "sessions": 17197,
+    "se": 0.0029
+   },
+   "orders": {
+    "recall": 0.2382,
+    "sessions": 7747,
+    "se": 0.0048
+   }
+  },
+  "recent+covis[w]+trending": {
+   "clicks": {
+    "recall": 0.3934,
+    "sessions": 98044,
+    "se": 0.0016
+   },
+   "carts": {
+    "recall": 0.3326,
+    "sessions": 17197,
+    "se": 0.0036
+   },
+   "orders": {
+    "recall": 0.5477,
+    "sessions": 7747,
+    "se": 0.0057
+   }
+  },
+  "covis[w,norm]": {
+   "clicks": {
+    "recall": 0.1982,
+    "sessions": 98044,
+    "se": 0.0013
+   },
+   "carts": {
+    "recall": 0.1714,
+    "sessions": 17197,
+    "se": 0.0029
+   },
+   "orders": {
+    "recall": 0.2502,
+    "sessions": 7747,
+    "se": 0.0049
+   }
+  },
+  "recent+covis[w,norm]+trending": {
+   "clicks": {
+    "recall": 0.3913,
+    "sessions": 98044,
+    "se": 0.0016
+   },
+   "carts": {
+    "recall": 0.3309,
+    "sessions": 17197,
+    "se": 0.0036
+   },
+   "orders": {
+    "recall": 0.5497,
+    "sessions": 7747,
+    "se": 0.0057
+   }
+  },
+  "covis[w,recency]": {
+   "clicks": {
+    "recall": 0.2015,
+    "sessions": 98044,
+    "se": 0.0013
+   },
+   "carts": {
+    "recall": 0.1759,
+    "sessions": 17197,
+    "se": 0.0029
+   },
+   "orders": {
+    "recall": 0.2416,
+    "sessions": 7747,
+    "se": 0.0049
+   }
+  },
+  "recent+covis[w,recency]+trending": {
+   "clicks": {
+    "recall": 0.3962,
+    "sessions": 98044,
+    "se": 0.0016
+   },
+   "carts": {
+    "recall": 0.3362,
+    "sessions": 17197,
+    "se": 0.0036
+   },
+   "orders": {
+    "recall": 0.5491,
+    "sessions": 7747,
+    "se": 0.0057
+   }
+  },
+  "covis[w,recency,norm]": {
+   "clicks": {
+    "recall": 0.2052,
+    "sessions": 98044,
+    "se": 0.0013
+   },
+   "carts": {
+    "recall": 0.179,
+    "sessions": 17197,
+    "se": 0.0029
+   },
+   "orders": {
+    "recall": 0.254,
+    "sessions": 7747,
+    "se": 0.0049
+   }
+  },
+  "recent+covis[w,recency,norm]+trending": {
+   "clicks": {
+    "recall": 0.3964,
+    "sessions": 98044,
+    "se": 0.0016
+   },
+   "carts": {
+    "recall": 0.336,
+    "sessions": 17197,
+    "se": 0.0036
+   },
+   "orders": {
+    "recall": 0.5523,
+    "sessions": 7747,
+    "se": 0.0056
+   }
+  }
+ },
+ "@200": {
+  "recent": {
+   "clicks": {
+    "recall": 0.2786,
+    "sessions": 98044,
+    "se": 0.0014
+   },
+   "carts": {
+    "recall": 0.245,
+    "sessions": 17197,
+    "se": 0.0033
+   },
+   "orders": {
+    "recall": 0.4866,
+    "sessions": 7747,
+    "se": 0.0057
+   }
+  },
+  "trending": {
+   "clicks": {
+    "recall": 0.0376,
+    "sessions": 98044,
+    "se": 0.0006
+   },
+   "carts": {
+    "recall": 0.0369,
+    "sessions": 17197,
+    "se": 0.0014
+   },
+   "orders": {
+    "recall": 0.037,
+    "sessions": 7747,
+    "se": 0.0021
+   }
+  },
+  "recent+trending": {
+   "clicks": {
+    "recall": 0.2988,
+    "sessions": 98044,
+    "se": 0.0015
+   },
+   "carts": {
+    "recall": 0.2641,
+    "sessions": 17197,
+    "se": 0.0034
+   },
+   "orders": {
+    "recall": 0.5013,
+    "sessions": 7747,
+    "se": 0.0057
+   }
+  },
+  "covis[n]": {
+   "clicks": {
+    "recall": 0.2903,
+    "sessions": 98044,
+    "se": 0.0014
+   },
+   "carts": {
+    "recall": 0.2451,
+    "sessions": 17197,
+    "se": 0.0033
+   },
+   "orders": {
+    "recall": 0.3349,
+    "sessions": 7747,
+    "se": 0.0054
+   }
+  },
+  "recent+covis[n]+trending": {
+   "clicks": {
+    "recall": 0.4658,
+    "sessions": 98044,
+    "se": 0.0016
+   },
+   "carts": {
+    "recall": 0.3868,
+    "sessions": 17197,
+    "se": 0.0037
+   },
+   "orders": {
+    "recall": 0.5872,
+    "sessions": 7747,
+    "se": 0.0056
+   }
+  },
+  "covis[n,norm]": {
+   "clicks": {
+    "recall": 0.2904,
+    "sessions": 98044,
+    "se": 0.0014
+   },
+   "carts": {
+    "recall": 0.2446,
+    "sessions": 17197,
+    "se": 0.0033
+   },
+   "orders": {
+    "recall": 0.3351,
+    "sessions": 7747,
+    "se": 0.0054
+   }
+  },
+  "recent+covis[n,norm]+trending": {
+   "clicks": {
+    "recall": 0.4656,
+    "sessions": 98044,
+    "se": 0.0016
+   },
+   "carts": {
+    "recall": 0.3864,
+    "sessions": 17197,
+    "se": 0.0037
+   },
+   "orders": {
+    "recall": 0.5868,
+    "sessions": 7747,
+    "se": 0.0056
+   }
+  },
+  "covis[n,recency]": {
+   "clicks": {
+    "recall": 0.2911,
+    "sessions": 98044,
+    "se": 0.0015
+   },
+   "carts": {
+    "recall": 0.2456,
+    "sessions": 17197,
+    "se": 0.0033
+   },
+   "orders": {
+    "recall": 0.335,
+    "sessions": 7747,
+    "se": 0.0054
+   }
+  },
+  "recent+covis[n,recency]+trending": {
+   "clicks": {
+    "recall": 0.4665,
+    "sessions": 98044,
+    "se": 0.0016
+   },
+   "carts": {
+    "recall": 0.3874,
+    "sessions": 17197,
+    "se": 0.0037
+   },
+   "orders": {
+    "recall": 0.5869,
+    "sessions": 7747,
+    "se": 0.0056
+   }
+  },
+  "covis[n,recency,norm]": {
+   "clicks": {
+    "recall": 0.2915,
+    "sessions": 98044,
+    "se": 0.0015
+   },
+   "carts": {
+    "recall": 0.246,
+    "sessions": 17197,
+    "se": 0.0033
+   },
+   "orders": {
+    "recall": 0.336,
+    "sessions": 7747,
+    "se": 0.0054
+   }
+  },
+  "recent+covis[n,recency,norm]+trending": {
+   "clicks": {
+    "recall": 0.4668,
+    "sessions": 98044,
+    "se": 0.0016
+   },
+   "carts": {
+    "recall": 0.3877,
+    "sessions": 17197,
+    "se": 0.0037
+   },
+   "orders": {
+    "recall": 0.5873,
+    "sessions": 7747,
+    "se": 0.0056
+   }
+  },
+  "covis[w]": {
+   "clicks": {
+    "recall": 0.2523,
+    "sessions": 98044,
+    "se": 0.0014
+   },
+   "carts": {
+    "recall": 0.2437,
+    "sessions": 17197,
+    "se": 0.0033
+   },
+   "orders": {
+    "recall": 0.3444,
+    "sessions": 7747,
+    "se": 0.0054
+   }
+  },
+  "recent+covis[w]+trending": {
+   "clicks": {
+    "recall": 0.4352,
+    "sessions": 98044,
+    "se": 0.0016
+   },
+   "carts": {
+    "recall": 0.3876,
+    "sessions": 17197,
+    "se": 0.0037
+   },
+   "orders": {
+    "recall": 0.5918,
+    "sessions": 7747,
+    "se": 0.0056
+   }
+  },
+  "covis[w,norm]": {
+   "clicks": {
+    "recall": 0.2516,
+    "sessions": 98044,
+    "se": 0.0014
+   },
+   "carts": {
+    "recall": 0.242,
+    "sessions": 17197,
+    "se": 0.0033
+   },
+   "orders": {
+    "recall": 0.3442,
+    "sessions": 7747,
+    "se": 0.0054
+   }
+  },
+  "recent+covis[w,norm]+trending": {
+   "clicks": {
+    "recall": 0.4341,
+    "sessions": 98044,
+    "se": 0.0016
+   },
+   "carts": {
+    "recall": 0.3852,
+    "sessions": 17197,
+    "se": 0.0037
+   },
+   "orders": {
+    "recall": 0.5902,
+    "sessions": 7747,
+    "se": 0.0056
+   }
+  },
+  "covis[w,recency]": {
+   "clicks": {
+    "recall": 0.2528,
+    "sessions": 98044,
+    "se": 0.0014
+   },
+   "carts": {
+    "recall": 0.2435,
+    "sessions": 17197,
+    "se": 0.0033
+   },
+   "orders": {
+    "recall": 0.3437,
+    "sessions": 7747,
+    "se": 0.0054
+   }
+  },
+  "recent+covis[w,recency]+trending": {
+   "clicks": {
+    "recall": 0.4356,
+    "sessions": 98044,
+    "se": 0.0016
+   },
+   "carts": {
+    "recall": 0.3875,
+    "sessions": 17197,
+    "se": 0.0037
+   },
+   "orders": {
+    "recall": 0.5912,
+    "sessions": 7747,
+    "se": 0.0056
+   }
+  },
+  "covis[w,recency,norm]": {
+   "clicks": {
+    "recall": 0.2532,
+    "sessions": 98044,
+    "se": 0.0014
+   },
+   "carts": {
+    "recall": 0.2441,
+    "sessions": 17197,
+    "se": 0.0033
+   },
+   "orders": {
+    "recall": 0.3452,
+    "sessions": 7747,
+    "se": 0.0054
+   }
+  },
+  "recent+covis[w,recency,norm]+trending": {
+   "clicks": {
+    "recall": 0.4356,
+    "sessions": 98044,
+    "se": 0.0016
+   },
+   "carts": {
+    "recall": 0.3873,
+    "sessions": 17197,
+    "se": 0.0037
+   },
+   "orders": {
+    "recall": 0.5911,
+    "sessions": 7747,
+    "se": 0.0056
+   }
+  }
+ }
+}
