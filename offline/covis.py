@@ -1,6 +1,7 @@
 """Co-visitation neighbours: "sessions that viewed A also viewed B" (design: Q10).
 
-Only weeks 1-3 (ts < week-4 start): week 4 is the evaluation set.
+Only weeks 1-3 (ts < week-4 start) by default: week 4 is the evaluation set. The ranker's
+training samples are cut in week 3, so their table uses weeks 1-2 (--end-ts, Q13).
 A pair (A, B) counts when A and B are in the same session within 24 h (A != B), once per
 session. Two scores, both kept so recall decides between them:
     n   number of sessions with the pair (unweighted)
@@ -57,28 +58,32 @@ def main() -> None:
     ap.add_argument("--parts", type=int, default=50)
     ap.add_argument("--k", type=int, default=20)
     ap.add_argument("--out-dir", default="data/covis")
+    ap.add_argument("--end-ts", type=int, default=WEEK4_START_MS,
+                    help="use events before this (ms); week-3 start for the ranker's training table")
+    ap.add_argument("--name", default="", help="output file name; default covis_top{k}.parquet")
     args = ap.parse_args()
 
     t0 = time.perf_counter()
-    events = (pl.scan_parquet(args.input).filter(pl.col("ts") < WEEK4_START_MS)
+    events = (pl.scan_parquet(args.input).filter(pl.col("ts") < args.end_ts)
               .select("session_id", "aid", "ts", "type").collect())
-    print(f"loaded {events.height:,} events (weeks 1-3) in {time.perf_counter() - t0:.0f}s", flush=True)
+    print(f"loaded {events.height:,} events (ts < {args.end_ts}) in {time.perf_counter() - t0:.0f}s", flush=True)
 
     out_dir = Path(args.out_dir)
-    (out_dir / "parts").mkdir(parents=True, exist_ok=True)
+    parts_dir = out_dir / f"parts_{args.end_ts}"
+    parts_dir.mkdir(parents=True, exist_ok=True)
     total_pairs = 0
     for part in range(args.parts):
         t1 = time.perf_counter()
         scores = pairs_for_part(events, args.parts, part)
         total_pairs += scores.height
         pl.concat([top_k(scores, args.k, "n"), top_k(scores, args.k, "w")]).write_parquet(
-            out_dir / "parts" / f"part-{part:03d}.parquet")
+            parts_dir / f"part-{part:03d}.parquet")
         print(f"part {part + 1}/{args.parts}: {scores.height:,} distinct pairs, {time.perf_counter() - t1:.0f}s",
               flush=True)
         del scores
 
-    table = pl.read_parquet(out_dir / "parts" / "*.parquet")
-    out = out_dir / f"covis_top{args.k}.parquet"
+    table = pl.read_parquet(parts_dir / "*.parquet")
+    out = out_dir / (args.name or f"covis_top{args.k}.parquet")
     table.write_parquet(out)
     print(f"distinct (A, B) pairs: {total_pairs:,}; aids with neighbours: {table['aid'].n_unique():,}; "
           f"rows {table.height:,}; {out}; total {time.perf_counter() - t0:.0f}s")

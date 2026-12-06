@@ -28,10 +28,10 @@ WEEK4_START_MS = 1_661_119_200_000
 CLICK, CART, ORDER = 0, 1, 2
 
 
-def cut_session(seq_ts: np.ndarray, rng: np.random.Generator) -> int | None:
-    """Index k of the first answer event: k >= 1 (some history) and ts[k] >= week-4 start.
+def cut_session(seq_ts: np.ndarray, rng: np.random.Generator, start_ms: int = WEEK4_START_MS) -> int | None:
+    """Index k of the first answer event: k >= 1 (some history) and ts[k] >= start_ms.
     Uniform over the valid positions; None if the session has none."""
-    valid = np.nonzero(seq_ts >= WEEK4_START_MS)[0]
+    valid = np.nonzero(seq_ts >= start_ms)[0]
     valid = valid[valid >= 1]
     if len(valid) == 0:
         return None

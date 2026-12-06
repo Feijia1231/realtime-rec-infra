@@ -101,6 +101,25 @@ def recency_weight(i: int, slots: int = 20) -> float:
     return 1.0 - 0.9 * i / (slots - 1)
 
 
+def covis_scores(aids: list[int], neighbours: dict[int, tuple[list[int], list[float]]],
+                 recency: bool = True, normalize: bool = True) -> tuple[dict[int, float], dict[int, int]]:
+    """Q10 scoring for one session's recent aids (most recent first): for each candidate, the
+    summed (recency-weighted, normalised) neighbour score and how many recent aids point to it."""
+    acc: dict[int, float] = {}
+    hits: dict[int, int] = {}
+    for i, a in enumerate(aids):
+        nb = neighbours.get(a)
+        if nb is None:
+            continue
+        nbs, scores = nb
+        top = scores[0] if normalize and scores[0] > 0 else 1.0
+        rw = recency_weight(i) if recency else 1.0
+        for b, sc in zip(nbs, scores):
+            acc[b] = acc.get(b, 0.0) + rw * sc / top
+            hits[b] = hits.get(b, 0) + 1
+    return acc, hits
+
+
 def covis_channel(recent: list[list[int]], neighbours: dict[int, tuple[list[int], list[float]]],
                   recency: bool, normalize: bool, n_out: int = 200) -> list[list[int]]:
     """Q10 scoring: for each recent aid (most recent first), add its neighbours' scores;
@@ -108,16 +127,7 @@ def covis_channel(recent: list[list[int]], neighbours: dict[int, tuple[list[int]
     scores by its best neighbour, so a popular aid's big counts don't drown the others."""
     out = []
     for aids in recent:
-        acc: dict[int, float] = {}
-        for i, a in enumerate(aids):
-            nb = neighbours.get(a)
-            if nb is None:
-                continue
-            nbs, scores = nb
-            top = scores[0] if normalize and scores[0] > 0 else 1.0
-            rw = recency_weight(i) if recency else 1.0
-            for b, sc in zip(nbs, scores):
-                acc[b] = acc.get(b, 0.0) + rw * sc / top
+        acc, _ = covis_scores(aids, neighbours, recency, normalize)
         out.append([b for b, _ in sorted(acc.items(), key=lambda x: (-x[1], x[0]))[:n_out]])
     return out
 

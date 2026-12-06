@@ -270,6 +270,18 @@ Open (next):
 - Training time on ICE H100 vs Mac: not measured. Back-of-envelope: ~6 x params x tokens = 6 x 20M x 0.5B (164M events x 3 codes) = 6e16 operations per epoch; the GPU speeds are assumptions, so only the order of magnitude: minutes on an H100 (plus queue and setup), hours on the Mac. Plan: time 100 steps on the Mac first; move the full run to ICE if one epoch takes more than a night.
 - Where to train (decided 2026-12-06): this Mac (your choice). Small model on CPU / Apple GPU (MPS), sized to train in hours, not days.
 
+## Q13. Point-in-time backfill of ranking training data (status: decided 2026-12-06)
+
+- Which week do training samples come from? Your answer: not week 4 (leakage). Week 3 was open. Correction: the co-visitation table built from weeks 1-3 already contains the week-3 answers, so on week-3 samples the co-visitation score would be too good; the ranker would learn to trust it fully and then meet weaker scores on week 4 (training-serving skew). Decision: shift everything by one week. Training: co-visitation from weeks 1-2, samples cut in week 3, answers only before week 4. Evaluation / serving: co-visitation from weeks 1-3, samples cut in week 4. The table only ever uses weeks before the cut.
+- Negatives: your answer: sample. All ~199 negatives per session give ~200:1 imbalance and a large table; sampling is faster and the shifted probabilities don't change the order. Decision: keep every positive, 20 random negatives per session (fixed seed); drop sessions whose candidates contain no positive (that is a retrieval miss, nothing to learn for ranking).
+- Which features are point-in-time? Your answer: all of them. Correct: co-visitation score, last-hour item counts, session counts and "viewed recently" all depend on the cut time. They reuse the serving code: session features via `session_features.update()`, item counts via `item_counts()`.
+- Features (as of the cut): session 30-min counts (clicks, carts, orders, distinct aids), mean gap; candidate x session: in recent aids, rank in recent aids, views in the session, seconds since last viewed, co-visitation score, number of recent aids pointing to it, channel flags (recent / co-visitation / trending); candidate: last closed hour clicks / carts / orders and trending score; context: hour and weekday in Europe/Berlin. Labels: clicked next, carted, ordered.
+- Results (measured 2026-12-06, `offline/covis.py --end-ts`, `offline/item_hourly.py`, `offline/backfill.py`):
+  - Weeks 1-2 co-visitation: 752,662,598 distinct pairs, 1,741,802 aids, 78 s. Hourly item counts with `item_counts()` (Spark): 82,377,714 (hour, aid) rows in 36 s, the same count as the independent polars count in Q11.
+  - Train (week 3): 5,704,612 eligible sessions, 100,000 sampled; 41,840 kept, 58,160 dropped (no positive among the 200 candidates); 886,791 rows; positives click 37,540, cart 11,385, order 8,282; 20 s, peak 11.4 GB.
+  - Eval (week 4, the recall evaluation set, all candidates): 19,997,143 rows, 37 s. Click answers among the candidates: 45,765 of 98,044 sessions = 0.4668, exactly the merged recall@200 from `eval/recall.py`: the backfill retrieves the same candidates.
+  - Bug found: Spark writes a directory with `.crc` files next to the Parquet parts; read it with a `*.parquet` glob.
+
 ## Study questions (answer while building)
 
 Status: **open**
