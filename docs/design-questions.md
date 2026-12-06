@@ -142,6 +142,11 @@ write, restart, and check that no counter is double-counted.
   - Exact search: your answer: latency too high. One query is 1,855,603 x 64 = ~119M multiply-adds; to be measured against HNSW, not guessed. Approximate search is acceptable at the retrieval stage: it returns 100-200 candidates for ranking to sort, so missing one true neighbour costs little.
   - New items: no vector (and no co-visitation neighbours) until retrained; embedding retrieval can't surface them. Your answer: trending can. Also recent aids, once the user has viewed it.
 - Decision: add a co-visitation channel (weeks 1-3, top-K neighbours per aid) on 12/7 morning, before item2vec, as the reference point; 12/13 buffer if 12/7 overflows.
+- Evaluation and co-visitation design (2026-12-06):
+  - Where to cut a week-4 session into history and answer? Your answer: at a random point. Correct: live requests arrive at every stage of a session (just arrived, browsing, about to buy); always cutting before the last event would only test the end. This is also OTTO's own protocol. Answer after the cut: the next click, and all carts and orders.
+  - The cut time is the request time: features, trending window and recent aids must be as of that moment (`request_ts`, Q11), never later.
+  - What counts as "together"? Your answer: not if more than a day apart. Decision: pairs within 24 h in the same session. Long sessions make many pairs (495 events -> ~122k pairs), so the number of pairs per session may need a cap; measure first.
+  - Clicks vs carts vs orders? Your answer: carts and orders weigh more (same reason as trending). Decision: weight a pair by the type of the second item; compare weighted vs unweighted on cart / order recall instead of fixing weights by hand.
 
 ## Q11. Gateway: reading features from Redis (status: in progress, 2026-12-05)
 
