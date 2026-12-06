@@ -1,0 +1,141 @@
+{
+ "results": {
+  "clicks": {
+   "ceiling@200": 0.4668,
+   "baseline@20": 0.3777,
+   "ranked@20": 0.3844,
+   "baseline_ability": 0.8091,
+   "ranked_ability": 0.8235,
+   "sessions": 98044,
+   "se": 0.0016,
+   "best_iteration": 54,
+   "score_s_20M_rows": 6.5
+  },
+  "carts": {
+   "ceiling@200": 0.3877,
+   "baseline@20": 0.2962,
+   "ranked@20": 0.2999,
+   "baseline_ability": 0.764,
+   "ranked_ability": 0.7735,
+   "sessions": 17197,
+   "se": 0.0035,
+   "best_iteration": 5,
+   "score_s_20M_rows": 3.6
+  },
+  "orders": {
+   "ceiling@200": 0.5873,
+   "baseline@20": 0.5185,
+   "ranked@20": 0.5282,
+   "baseline_ability": 0.8829,
+   "ranked_ability": 0.8994,
+   "sessions": 7747,
+   "se": 0.0057,
+   "best_iteration": 20,
+   "score_s_20M_rows": 4.2
+  }
+ },
+ "importance": {
+  "clicks": [
+   [
+    "in_recent",
+    0.347
+   ],
+   [
+    "covis_score",
+    0.2315
+   ],
+   [
+    "views",
+    0.125
+   ],
+   [
+    "recent_rank",
+    0.1026
+   ],
+   [
+    "covis_hits",
+    0.0694
+   ],
+   [
+    "session_len",
+    0.0441
+   ],
+   [
+    "secs_since_view",
+    0.0286
+   ],
+   [
+    "src_recent",
+    0.0204
+   ]
+  ],
+  "carts": [
+   [
+    "views",
+    0.5415
+   ],
+   [
+    "in_recent",
+    0.1858
+   ],
+   [
+    "covis_score",
+    0.1223
+   ],
+   [
+    "covis_hits",
+    0.0525
+   ],
+   [
+    "recent_rank",
+    0.0246
+   ],
+   [
+    "session_len",
+    0.0245
+   ],
+   [
+    "secs_since_view",
+    0.0232
+   ],
+   [
+    "clicks_1h",
+    0.0034
+   ]
+  ],
+  "orders": [
+   [
+    "views",
+    0.6033
+   ],
+   [
+    "in_recent",
+    0.2042
+   ],
+   [
+    "covis_score",
+    0.0537
+   ],
+   [
+    "secs_since_view",
+    0.0324
+   ],
+   [
+    "session_len",
+    0.0204
+   ],
+   [
+    "secs_since_buy",
+    0.0148
+   ],
+   [
+    "covis_hits",
+    0.0131
+   ],
+   [
+    "s_carts_30m",
+    0.012
+   ]
+  ]
+ }
+}

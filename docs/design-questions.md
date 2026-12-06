@@ -268,6 +268,7 @@ Open (next):
 - Open: item vocabulary: keep only the N most frequent ids (simple; rare items can never be generated) or semantic ids (a few short codes per item, e.g. (12, 305, 7), built by clustering, here from co-visitation). Where to train: this Mac (no NVIDIA GPU, small models only) or ICE H100 (queue, shared with vllm-gr).
 - Item vocabulary (decided 2026-12-06): semantic ids, e.g. (12, 305, 7): each step chooses among a few hundred codes instead of ~100k ids, so the output layer stays small (it would cost more than the model body for a small model on the Mac), every item can be generated (no "other" bucket), and similar items share prefixes. Codes come from clustering items by co-visitation. Cost: an encoding step, 3 decoding steps per item, and invalid code combinations must be filtered.
 - Training time on ICE H100 vs Mac: not measured. Back-of-envelope: ~6 x params x tokens = 6 x 20M x 0.5B (164M events x 3 codes) = 6e16 operations per epoch; the GPU speeds are assumptions, so only the order of magnitude: minutes on an H100 (plus queue and setup), hours on the Mac. Plan: time 100 steps on the Mac first; move the full run to ICE if one epoch takes more than a night.
+- Serving idea (yours, 2026-12-06, for 12/7): precompute generation for popular items and keep it in a local cache; generate on demand for the cold ones. This is the usual offline + online hybrid (trending and the co-visitation table already work this way). The key decides the hit rate: a whole session sequence is almost never repeated, so the cache key would be the last viewed item ("after A, the model generates ..."), with full-history generation online (KV cache, batching) for misses. To measure before deciding: how much traffic the top-N items cover, and how much recall a last-item-only generation loses vs full history.
 - Where to train (decided 2026-12-06): this Mac (your choice). Small model on CPU / Apple GPU (MPS), sized to train in hours, not days.
 
 ## Q13. Point-in-time backfill of ranking training data (status: decided 2026-12-06)
@@ -312,6 +313,27 @@ Open (next):
   - Every difference between the four models is 0.0-0.3 points, below the standard errors (clicks 0.14, carts 0.33, orders 0.57). Neither more data nor the new features measurably helped; two samples of the same setup differ by ~0.1 point (0.3853 vs 0.3842 for clicks).
   - Why the type features add little: `views` and `secs_since_view` already carry most of it (orders: views 0.66 of the gain; n_carted 0.01).
   - Conclusion: the ranker beats the merge order by ~0.9 point on clicks (real) and ~0.7-1.2 on carts / orders (within noise); it has reached what these features allow. The bigger lever is retrieval (ceiling 0.467 for clicks). Kept: new features, 500k sessions (`data/models/new500k/`), best on all three but not significantly.
+
+## Q15. Milestone 2: online/offline consistency, release gate, rollback (status: decided 2026-12-06)
+
+- Can the check use today's Redis? Your answer: no, it leaks. Correct: Redis holds the state after all 4 weeks, so a request at a 2022 time sees future features (the gateway answers `session_from_future`). Your fix: a separate topic replayed from the start. Decision: like the drills, own topic + Redis db 3 + checkpoint dir, replay the first 2M events, stream them; Redis then stands exactly at event 2M. For sampled sessions the request time is their last replayed event, so the gateway and the offline code see the same events.
+- How to compare? Your answer: integers equal, floats approximately. Decision: counts exactly equal; mean gap within 0.001 (Spark rounds to 3 decimals); lists (recent aids, trending) equal in content and order; calendar features equal. Pass = 0 mismatches; every mismatch is investigated (the `>` vs `>=` window bug was a "tiny" difference).
+- Release gate. Your answer: block models that get worse, not ones that fail to improve. Correct: on the frozen week-4 set, differences between good models were 0.0-0.3 points with standard errors 0.14-0.57, so "must beat the current model" would block good models by noise. Rule: block if any target's recall@20 drops by more than 2 standard errors vs the current model, or scoring latency is over budget, or the feature list differs from the backfill schema.
+- Versioning and rollback: a version directory per model (three boosters, feature list, params, eval results, data versions); a `current` pointer; promote = move the pointer after the gate passes; rollback = move it back.
+- Consistency check results (2026-12-06, `tools/consistency_check.py`, Redis db 3, first 2,000,000 events streamed by the real job in 119 s, 2,000 sampled sessions, gateway `cmd/dump`):
+  - Session features (4 counts, mean gap, last_ts, last 20 aids) and calendar features: 0 mismatches in all runs.
+  - Run 1: trending differed in every compared session. Cause: ties. Redis orders equal scores by member string, and ZREVRANGE returns them descending ("823143" before "713153"); the offline code (evaluation, backfill) broke ties by aid ascending, so order, and at rank 200 even membership, differed. Fix: the offline code now uses the Redis order (serving is the reference). Re-running retrieval recall changed nothing at 4 decimals; the ranker moved within noise (clicks 0.3865 -> 0.3857, carts 0.3029 -> 0.3033, orders 0.5305 -> 0.5300).
+  - 184 requests fall in the first replayed hour: no trending list in Redis or offline; the gateway serves its in-memory fallback by design. Counted separately, not as mismatches. One run had one Redis timeout on the first request after startup: reported as availability, not consistency.
+  - Final run: 0 mismatches; trending compared for 1,816 sessions.
+- Gate and rollback results (2026-12-06, `training/registry.py`):
+
+  | version | clicks | carts | orders | scoring p99 (200 candidates x 3 models) | result |
+  |---|---|---|---|---|---|
+  | v1: 22 features, 42k sessions | 0.3842 | 0.3017 | 0.5279 | 1.68 ms | promoted (first version) |
+  | v2: 26 features, 209k sessions | 0.3857 | 0.3033 | 0.5300 | 2.36 ms | passed, v1 -> v2 |
+  | v3: no recent-aid features (deliberately bad) | 0.3375 | 0.2519 | 0.3961 | 0.16 ms | **blocked**: all three below current - 2 se |
+
+  Rollback v2 -> v1 and forward again: one command each. Rolling back checks that the old model's features still exist in the current backfill schema (v1's 22 are a subset of the 26).
 
 ## Study questions (answer while building)
 

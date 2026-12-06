@@ -84,6 +84,29 @@ Request-time rules the gateway applies to Redis features:
 - Hour / weekday / weekend in `Europe/Berlin`. The data spans exactly Aug 1 to Aug 28 in German time, and UTC would give 4.0% of events the wrong weekday.
 - Trending comes from the last *closed* hour, scored clicks + 11.5 carts + 38.2 orders (inverse event frequency).
 
+### Retrieval and ranking (offline, week-4 evaluation set: 100,000 sessions, [Q10](docs/design-questions.md), [Q14](docs/design-questions.md))
+
+Training data never sees the evaluation week: co-visitation and the ranker's samples are shifted one week back.
+
+| | clicks | carts | orders |
+|---|---|---|---|
+| recent + trending, recall@20 | 0.282 | 0.249 | 0.489 |
+| + co-visitation (1.09e9 pairs, built in 140 s), recall@20 | 0.378 | 0.296 | 0.519 |
+| retrieval ceiling (answer among 200 candidates) | 0.467 | 0.388 | 0.587 |
+| + LightGBM LambdaRank (3 models), recall@20 | 0.386 | 0.303 | 0.530 |
+
+The ranker puts 83-90% of retrieved answers in the top 20; more training data and extra features moved it by less than the
+standard error, so the bottleneck is retrieval.
+
+### Milestone 2: consistency, release gate, rollback ([Q15](docs/design-questions.md))
+
+- Online/offline consistency: the first 2M events streamed by the real job into a separate Redis db, the real gateway queried
+  for 2,000 sessions at their last event, the same features recomputed offline: 0 mismatches. The first run found a real
+  skew: Redis breaks trending ties by member string, the offline code by aid.
+- Release gate: a candidate is blocked if any target's recall@20 drops more than 2 standard errors below the serving model,
+  scoring p99 exceeds 10 ms, or its features are missing from the backfill schema. A deliberately bad model was blocked;
+  promote and rollback are one command each (`training/registry.py`).
+
 ## Design notes
 
 Each decision is worked through as a question first ([docs/design-questions.md](docs/design-questions.md))

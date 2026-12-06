@@ -79,8 +79,9 @@ def eval_sessions(events_path: str, eval_path: str) -> list[dict]:
 def trending_lists(item_hourly: pl.LazyFrame, windows: set[int]) -> dict[int, list[int]]:
     score = pl.col("clicks_1h") + CART_WEIGHT * pl.col("carts_1h") + ORDER_WEIGHT * pl.col("orders_1h")
     top = (item_hourly.filter(pl.col("win_end").is_in(list(windows)))
-           .with_columns(score.alias("score"))
-           .sort(["win_end", "score", "aid"], descending=[False, True, False])
+           .with_columns(score.alias("score"), pl.col("aid").cast(pl.Utf8).alias("member"))
+           # ties as Redis ZREVRANGE orders them: member string descending (consistency check, Q15)
+           .sort(["win_end", "score", "member"], descending=[False, True, True])
            .group_by("win_end", maintain_order=True).head(N_CANDIDATES)
            .group_by("win_end", maintain_order=True).agg("aid").collect())
     return dict(zip(top["win_end"], top["aid"]))
