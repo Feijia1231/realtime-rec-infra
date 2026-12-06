@@ -1,4 +1,4 @@
-# Schedule (updated 2026-12-06 Beijing time)
+# Schedule (updated 2026-12-06 Beijing time, evening)
 
 **All dates are Beijing time (UTC+8).** Done rows keep the date the work was planned for.
 
@@ -16,8 +16,9 @@ Daily throughout: LeetCode, applications.
 | 12/6 | Evaluation set (100k week-4 sessions, random cut) + baseline recall; co-visitation channel (weeks 1-3) and its marginal gain | done (Q10) |
 | 12/6 | Point-in-time backfill (Q13); LightGBM LambdaRank rankers (Q14); retrieval vs ranking evaluated separately; ablation of more data / type features | done |
 | 12/6 | **Milestone 2** (part 1): online/offline consistency check (gateway features vs backfill code on the same sessions and times), release gate + rollback (model and config versioned together). Then LeetCode and resume | done (Q15): 0 mismatches after fixing the trending tie order; bad model blocked; rollback works |
-| **12/7** | **Generative recommender**: semantic ids from co-visitation clusters, small decoder-only model on the Mac (Ray Train), 4th retrieval channel + marginal gain; serving with per-session KV cache, dynamic batching, gateway integration with fallback. A/B experiment design doc (design only). Co-visitation into the gateway with per-channel quotas | |
-| 12/8-12/9 | Overflow from 12/7 (the generative model was planned as two days) | |
+| **12/7** | Co-visitation into the gateway (table exported for Go, same scoring as eval, per-channel quotas chosen on the eval set, consistency check extended to it). Generative recommender: design (history representation so the KV cache can be reused; semantic ids), semantic ids from co-visitation clusters, training on the Mac (Ray Train, time 100 steps first), offline recall as a 4th channel and its marginal gain | |
+| **12/8** | Generative recommender serving: per-session KV cache with incremental decoding, dynamic batching, gateway integration with timeout and fallback; measure prefill saved, latency, throughput on replayed traffic. A/B experiment design doc (design only) | |
+| 12/9 | Buffer for 12/7-12/8 | |
 | 12/10 | Exam: no project work | |
 | 12/11 | Buffer; README and retro. **Project ends** | |
 | 12/12-12/13 | vllm-gr trace-driven workload experiment (read #970 code first); reuses the 12/9 KV-cache measurements and the OTTO replayer | |
