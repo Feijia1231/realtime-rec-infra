@@ -42,3 +42,10 @@ idempotent instead of trying to get exactly-once from Redis. See design-question
 - Redis timeout per request (shared by all Redis calls of the request), no retries: 5 ms from idle-machine latency (HGETALL 5,004/5,005 calls <= 3.2 ms), raised to 10 ms (2026-12-06) after timeouts under 16+ concurrent requests.
 - Trending sets keep only the top 1,000 per hour: all (hour, aid) pairs would be 82,377,714 members; 672 windows x 1,000 measured at +57 MB in Redis.
 - Redis circuit breaker: open when >= 50% of >= 20 calls fail in the last 1 s (was 5 consecutive failures, which opened on short bursts under concurrency), 1 s cooldown, one probe (half-open); results from an earlier state are ignored. Redis pool warmed at startup (64 connections): new connections through Docker port forwarding take > 10 ms under load.
+
+## 2026-12-06: drop embedding retrieval (item2vec + FAISS); co-visitation is the third channel
+
+- Decision: no item2vec / FAISS channel. Retrieval = recent aids + co-visitation + trending.
+- Why: the schedule was compressed to end the project on 12/8 (backfill 12/6, LightGBM + Milestone 2 on 12/7, Transformer rerank on 12/8). Co-visitation already closed much of the gap: merged recall@20 clicks 0.282 -> 0.378, @200 0.299 -> 0.467 (Q10). Item2vec learns from the same co-occurrence signal, so its extra gain on top of co-visitation was expected to be small, and measuring it would cost most of a day.
+- Cost: no vector index / ANN serving in the project; "what does an embedding channel add after co-visitation" stays unanswered.
+- Replaces the 2026-12-05 entry "add embedding-based retrieval".

@@ -130,7 +130,7 @@ write, restart, and check that no counter is double-counted.
   - Item counts were not deduplicated: Kafka keeps duplicates, so counts were too high. Caught only by the parity check. Fix: `dropDuplicatesWithinWatermark(["session_id","seq"])` before item counts and the log.
 - Review questions (skipped 2026-12-04, revisit before interviews): which mechanism blocked each duplicate set (seq state vs watermark); why item writes get stale-skipped inside one batch (two windows for the same aid written in random order; the older window is correctly rejected); why pin versions (reproducible environment).
 
-## Q10. Embedding-based retrieval: how do we train, index and evaluate it? (status: in discussion, 2026-12-06)
+## Q10. Retrieval channels and their evaluation (status: decided 2026-12-06; embedding retrieval dropped, co-visitation built)
 
 - Which data trains the item embeddings, and why must it end before the evaluation week?
 - HNSW vs IVF-PQ vs exact search: what do we trade (recall, latency, memory, build time) at ~1.8M items?

@@ -11,8 +11,8 @@ failing when Redis is slow or down. Every number below was measured on one lapto
 (MacBook Pro M4 Pro, 24 GB; Docker VM 7.65 GiB).
 
 Status (2026-12-06): Milestone 1 (streaming features, failure drills, full-data load test,
-minimal gateway) is built. Ranking, embedding retrieval and evaluation are next
-(see [docs/schedule.md](docs/schedule.md)).
+minimal gateway) is built, plus an offline evaluation set and a co-visitation retrieval channel.
+Ranking is next (see [docs/schedule.md](docs/schedule.md)).
 
 ## Architecture
 
@@ -29,7 +29,7 @@ minimal gateway) is built. Ranking, embedding retrieval and evaluation are next
                                                                                        (12/8-12/14)
  client ──gRPC──> Go gateway
                   ├─ session features (+ request-time rules)  <── Redis
-                  ├─ retrieval: recent aids + trending         <── Redis / in-memory   + item2vec ANN (12/7)
+                  ├─ retrieval: recent aids + trending         <── Redis / in-memory   + co-visitation (offline table)
                   ├─ context features (Europe/Berlin)                                  + pre-rank / rerank
                   └─ fallbacks, circuit breaker, Prometheus metrics                      (12/9-12/15)
  └──────────────────────────────────────────────────────────┘
