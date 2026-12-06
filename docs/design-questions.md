@@ -266,6 +266,7 @@ Open (next):
   - Production generative recommenders are used for both (published examples: retrieval with semantic ids, ranking with long user-history sequences, and end-to-end systems replacing parts of the cascade). Ranking is where most of a recommender team's model iteration happens, and gradient-boosted trees / deep CTR models remain the standard rankers.
   - With ids only, a ranker's strength is cross features (co-visitation score, recency, counts, trending), which LightGBM handles well and cheaply. Decision: the generative model is a retrieval channel; LightGBM stays as the ranker and gets the generative model's score as a feature. This keeps the backfill and the Milestone 2 consistency check meaningful (they exist for the ranker's features).
 - Open: item vocabulary: keep only the N most frequent ids (simple; rare items can never be generated) or semantic ids (a few short codes per item, e.g. (12, 305, 7), built by clustering, here from co-visitation). Where to train: this Mac (no NVIDIA GPU, small models only) or ICE H100 (queue, shared with vllm-gr).
+- Where to train (decided 2026-12-06): this Mac (your choice). Small model on CPU / Apple GPU (MPS), sized to train in hours, not days.
 
 ## Study questions (answer while building)
 

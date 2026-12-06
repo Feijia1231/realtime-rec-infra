@@ -18,8 +18,9 @@ Daily throughout: LeetCode, applications.
 | **12/7** | LightGBM pre-ranker (Top 200); evaluation: retrieval recall vs ranking quality, separately; **Milestone 2**: online/offline consistency check on logged features, simplified release gate + rollback (model and config versioned together), A/B experiment design doc (design only, no results) | |
 | **12/8** | **Generative recommender, training** (option C, decided 12/6): small decoder-only model over session sequences (item vocabulary: open, Q12), trained with Ray Data + Ray Train; offline recall as a 4th retrieval channel (generative retrieval, beam search) and its marginal gain on the week-4 set; its score as a LightGBM feature | |
 | 12/9 | **Generative recommender, serving**: incremental decoding with a per-session KV cache (only new events are prefilled), dynamic batching, ONNX if it fits; into the gateway with timeouts and fallback; measure prefill saved, latency, throughput under replayed session traffic | |
-| 12/10 | Buffer; README and retro. **Project ends** | |
-| 12/11-12/12 | vllm-gr trace-driven workload experiment (read #970 code first); reuses the 12/9 KV-cache measurements and the OTTO replayer | |
+| 12/10 | Exam: no project work | |
+| 12/11 | Buffer; README and retro. **Project ends** | |
+| 12/12-12/13 | vllm-gr trace-driven workload experiment (read #970 code first); reuses the 12/9 KV-cache measurements and the OTTO replayer | |
 | 12/17-1/15 | Interview prep: LeetCode, ML system design, A/B testing, mock interviews on this project; applications and referrals | |
 
 ## Cut order (if behind)
