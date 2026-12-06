@@ -1,35 +1,169 @@
 # Real-Time Recommendation Infrastructure
 
-Streaming features, multi-stage ranking and release guardrails for session-based
-recommendation, built on the [OTTO](https://www.kaggle.com/competitions/otto-recommender-system)
-e-commerce dataset.
+Streaming features, retrieval and a serving gateway for session-based recommendation,
+built on the full [OTTO](https://www.kaggle.com/competitions/otto-recommender-system)
+e-commerce dataset (12.9M sessions, 216.7M click / cart / order events, 4 weeks).
+
+The focus is the infrastructure around a recommender: replaying real traffic through
+Kafka, computing features with Spark Structured Streaming, keeping them correct under
+crashes and duplicates, and serving them from a Go gRPC gateway that degrades instead of
+failing when Redis is slow or down. Every number below was measured on one laptop
+(MacBook Pro M4 Pro, 24 GB; Docker VM 7.65 GiB).
+
+Status (2026-12-06): Milestone 1 (streaming features, failure drills, full-data load test,
+minimal gateway) is built. Ranking, embedding retrieval and evaluation are next
+(see [docs/schedule.md](docs/schedule.md)).
+
+## Architecture
 
 ```
-OTTO replay -> Kafka -> Spark Structured Streaming -> Redis (online features)
-                                                   -> Parquet (feature log)
-Parquet -> Spark backfill (point-in-time) -> LightGBM pre-ranker
-                                          -> Ray Data -> Ray Train -> transformer reranker
-Parquet -> item2vec embeddings -> FAISS HNSW index (embedding-based retrieval)
-Request -> Go gRPC gateway -> retrieval (recent | trending | embedding ANN) -> pre-rank -> rerank
-           (fallbacks at each stage)
+                      built                                          planned
+ ┌──────────────────────────────────────────────────────────┐
+ OTTO Parquet ──replay──> Kafka (8 partitions, key = session_id)
+                               │
+                     Spark Structured Streaming
+                     ├─ sessions: 30-min window counts, last 20 aids ──> Redis sess:{id}
+                     ├─ items: 1-h counts per aid ─────────────────────> Redis item:{aid}
+                     │                                   └─ top 1,000 ─> Redis trending:{hour}
+                     └─ log: deduplicated events ──────────────────────> Parquet   ──> backfill, training
+                                                                                       (12/8-12/14)
+ client ──gRPC──> Go gateway
+                  ├─ session features (+ request-time rules)  <── Redis
+                  ├─ retrieval: recent aids + trending         <── Redis / in-memory   + item2vec ANN (12/7)
+                  ├─ context features (Europe/Berlin)                                  + pre-rank / rerank
+                  └─ fallbacks, circuit breaker, Prometheus metrics                      (12/9-12/15)
+ └──────────────────────────────────────────────────────────┘
 ```
 
-Status: in progress (started 2026-12-01).
+## Results
+
+### Correctness under failure ([docs/failure-drill.md](docs/failure-drill.md))
+
+Delivery is at-least-once; every Redis write is a full value with a version, applied by a
+Lua compare-and-set, so a replayed batch is a no-op and an older writer can't move a key
+backwards. Each drill (2M events) ends with a parity check: Redis vs. a batch recomputation
+with the same feature code.
+
+| Drill | What failed | Parity after recovery | Restart to caught up |
+|---|---|---|---|
+| B | Driver crashed after writing batch 3 to Redis, before the checkpoint commit | 395,613 sessions, 414,338 items: **0 mismatched** | 65 s |
+| A | `SIGKILL` of the Spark process group at a random point | **0 mismatched** | 59 s |
+| C | Replayer killed mid-send, resumed 300k events earlier (300k duplicates in Kafka) | **0 mismatched** | n/a |
+
+### Full-data load test ([docs/load-test.md](docs/load-test.md))
+
+All 216,716,096 events loaded into Kafka first, then consumed at maximum speed.
+
+| | Measured |
+|---|---|
+| Replay into Kafka | 337 s (642,208 events/s), 0 failed |
+| Kafka -> session features in Redis | 13,907 events/s (session batch of 500k records: p50 32.6 s, p95 40.5 s) |
+| Redis at the end | 14,622,509 keys, 4,375 MB |
+| Spark state (sessions / items / log) | 5.1 / 3.4 / 2.4 GB |
+
+Incident: at 86.5% Docker OOM-killed Redis. Its default RDB snapshots fork the process, and
+copy-on-write under heavy writes added up to 2.8 GB on top of 4.5 GB of data. Snapshots were
+turned off (Redis is a rebuildable cache; Kafka + Spark's checkpoint are the source of truth)
+and the job resumed from its checkpoint to 100%. 132,873 sessions (1.03%) are missing from
+Redis: every one of them started and ended inside the 23 minutes of writes lost with the
+crash and never had another event to rewrite it.
+
+### Gateway (design: [Q11](docs/design-questions.md))
+
+| | Measured (idle machine, one client, 5,000 requests) |
+|---|---|
+| End-to-end latency, Redis healthy | p50 0.19 ms, p95 0.29 ms, p99 0.48 ms; 1 request (0.02%) hit the 5 ms Redis timeout |
+| Redis paused (`docker pause`) | every request answered (trending only, `degraded=true`): first 5 pay the 5 ms timeout, then the circuit breaker opens and the p50 is 0.05 ms |
+| Redis back | first probe after the 1 s cooldown closes the breaker; 2,000 requests, 0 degraded |
+
+Request-time rules the gateway applies to Redis features:
+
+- "Now" is the request's `request_ts` (exact for evaluation replays), or the wall clock for live traffic.
+- A session idle for 30 min or more reads its window counts as 0. Redis holds them "as of the last event", which says nothing about the 30 min before *now*.
+- Features newer than the request (`last_ts > now`) are not used. They would leak the answer in an offline evaluation.
+- Hour / weekday / weekend in `Europe/Berlin`. The data spans exactly Aug 1 to Aug 28 in German time, and UTC would give 4.0% of events the wrong weekday.
+- Trending comes from the last *closed* hour, scored clicks + 11.5 carts + 38.2 orders (inverse event frequency).
+
+## Design notes
+
+Each decision is worked through as a question first ([docs/design-questions.md](docs/design-questions.md))
+and summarised in [docs/decisions.md](docs/decisions.md). The main ones:
+
+| Question | Decision |
+|---|---|
+| Q1 Write Redis or commit the checkpoint first? | Spark writes first; accept at-least-once and make writes idempotent |
+| Q2 `HINCRBY` or `HSET`? | Full values only: a replayed batch rewrites the same value, a lost key heals on the next event |
+| Q3 How to stop stale writes? | Version per key (`seq` for sessions, window end for items), compare-and-set in Lua |
+| Q5 Data layout | One row per event, globally sorted by `(ts, session_id, seq)`; event id `(session_id, seq)` |
+| Q6 Partitioning | key = `session_id`, 8 partitions: 1.6M sessions each, events max/min 1.0043 |
+| Q8 Features | Fixed 30-min session windows and 1-h item windows; time-of-day as request-time context |
+| Q11 Gateway | Clock, staleness, time zone, trending, fallbacks, 5 ms budget, circuit breaker (above) |
+
+## How to run
+
+Prerequisites: Docker, Python 3.11, Java 17 (for Spark), Go 1.27+, and a Kaggle account for the data.
+`protoc` is only needed to regenerate the gRPC code (`make proto`).
+
+```bash
+python3.11 -m venv .venv && .venv/bin/pip install -r requirements.txt
+source .envrc.sh                    # JAVA_HOME, PATH, PYSPARK_PYTHON
+make up                             # Kafka (KRaft) + Redis in Docker
+make topics                         # topic `events`, 8 partitions
+```
+
+Data (about 4 GB download, 1.6 GB Parquet after conversion):
+
+```bash
+tools/download_otto.sh              # needs a Kaggle token and the competition rules accepted
+python tools/convert_otto.py        # JSON -> one sorted Parquet file (data/parquet/)
+```
+
+Stream features into Redis (Spark downloads its Kafka connector on the first run):
+
+```bash
+python tools/replay.py --speedup 1000                 # 4 weeks of traffic in ~40 min
+python -m streaming.job                               # in another shell; or --once to drain and stop
+python tools/backfill_trending.py                     # only for data streamed before trending existed
+```
+
+Gateway and a request:
+
+```bash
+make gateway                                          # gRPC :50051, metrics on :9102/metrics
+cd serving/gateway && go run ./cmd/client -session 42 -ts 2022-08-08T14:20:00Z
+go run ./cmd/client -session 42 -ts 2022-08-08T14:20:00Z -n 5000   # latency percentiles
+```
+
+Tests, drills, load test:
+
+```bash
+make test                           # Python (Redis tests use db 15)
+make gateway-test                   # Go
+python tools/failure_drill.py       # drills A/B/C, each followed by a parity check
+nohup .venv/bin/python tools/load_test.py > logs/load_test_run.log 2>&1 &   # resets topic `events`, Redis and checkpoints; hours
+```
+
+## Known limitations
+
+- One machine: single Kafka broker (no replication), Spark `local[*]`, one Redis. Broker loss is not covered.
+- Redis has no persistence by design, so restarting it means rebuilding it from a replay. Use `docker pause`, not a restart, to test outages.
+- Gateway latency was measured with one sequential client on an idle machine; concurrent load is not measured yet.
+- Recent aids can fill all `k` slots (a long-idle session gets no trending items). A per-channel quota comes with the third channel on 12/7.
+- The full-data run was checked by key counts and the missing-session analysis, not by a full parity recomputation (the parity check covers the 2M-event drills).
 
 ## Layout
 
 | Path | Contents |
 | --- | --- |
-| `infra/` | Docker Compose for Kafka (KRaft) and Redis |
-| `tools/` | Data preparation and the event replayer |
-| `streaming/` | Spark Structured Streaming job and shared feature definitions |
-| `offline/` | Point-in-time backfills |
-| `training/` | LightGBM and the Ray Train reranker |
-| `serving/` | Go gateway and Python scorer |
-| `eval/` | Request replay and the release gate |
-| `docs/` | Design decisions |
+| `infra/` | Docker Compose: Kafka (KRaft) and Redis |
+| `tools/` | Data conversion, replayer, failure drills, parity check, load test, trending backfill |
+| `streaming/` | Spark job, shared feature definitions (`features/`), versioned Redis writes |
+| `serving/gateway/` | Go gRPC gateway, proto, client |
+| `tests/` | Python tests (feature functions, Redis writes) |
+| `docs/` | Design questions, decisions, drill and load-test reports, schedule |
+| `offline/`, `training/`, `eval/` | Backfill, LightGBM / Ray reranker, evaluation (planned) |
 
-## Design decisions
+## Data
 
-Questions are worked through in `docs/design-questions.md`; the resulting decisions are
-recorded in `docs/decisions.md`.
+OTTO dataset by otto-de ([otto-de/recsys-dataset](https://github.com/otto-de/recsys-dataset)), CC BY 4.0.
+The data is not included in this repository.
