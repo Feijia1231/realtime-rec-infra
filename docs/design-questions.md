@@ -299,6 +299,19 @@ Open (next):
   - Most of the loss is retrieval: the ceiling caps clicks at 0.467, and ranking already places 81-90% of retrieved answers in the top 20.
   - Top features (gain share): clicks in_recent 0.31, covis_score 0.24; carts views 0.37; orders views 0.50, secs_since_view 0.30. "Views" counts every event type: features by type (carted / ordered before in the session) are missing.
   - Few training sessions for carts and orders (4,553 for orders; the model stops after 21 trees). Next levers: more training sessions, type-aware history features.
+- Improvement attempt (measured 2026-12-06): 4 type-aware features (n_clicked, n_carted, n_ordered in the session, secs_since_buy) and 500,000 training sessions (208,601 kept, 4,419,946 rows; backfill 68 s, peak 13.6 GB). Ablation, recall@20 on week 4, each run trained in 30-50 s:
+
+  | variant | clicks | carts | orders |
+  |---|---|---|---|
+  | merge order (no model) | 0.3777 | 0.2962 | 0.5185 |
+  | old features, 41,840 sessions | 0.3842 | 0.3017 | 0.5279 |
+  | old features, 208,601 sessions | 0.3864 | 0.3021 | 0.5291 |
+  | new features, 41,840 sessions | 0.3844 | 0.2999 | 0.5282 |
+  | **new features, 208,601 sessions** | **0.3865** | **0.3029** | **0.5305** |
+
+  - Every difference between the four models is 0.0-0.3 points, below the standard errors (clicks 0.14, carts 0.33, orders 0.57). Neither more data nor the new features measurably helped; two samples of the same setup differ by ~0.1 point (0.3853 vs 0.3842 for clicks).
+  - Why the type features add little: `views` and `secs_since_view` already carry most of it (orders: views 0.66 of the gain; n_carted 0.01).
+  - Conclusion: the ranker beats the merge order by ~0.9 point on clicks (real) and ~0.7-1.2 on carts / orders (within noise); it has reached what these features allow. The bigger lever is retrieval (ceiling 0.467 for clicks). Kept: new features, 500k sessions (`data/models/new500k/`), best on all three but not significantly.
 
 ## Study questions (answer while building)
 

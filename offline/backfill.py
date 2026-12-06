@@ -4,7 +4,7 @@ Every feature is computed as of the request time (the last history event), with 
 code the online path uses: session features from `session_features.update()`, item counts
 from `item_counts()` (offline/item_hourly.py), retrieval as in eval/recall.py.
 
-    train  100k sessions cut in week 3; co-visitation from weeks 1-2; answers before week 4;
+    train  500k sessions cut in week 3; co-visitation from weeks 1-2; answers before week 4;
            all positives + 20 sampled negatives per session, sessions without a positive dropped
     eval   the week-4 evaluation set (same sessions and cuts as the recall numbers);
            co-visitation from weeks 1-3; every candidate kept (the ranker is scored on all 200)
@@ -120,9 +120,14 @@ def session_rows(s: dict, neighbours: dict, trending: dict[int, list[int]],
     covis_set, trend_rank = set(covis), {a: i for i, a in enumerate(trend)}
     views: dict[int, int] = {}
     last_seen: dict[int, int] = {}
-    for a, t in zip(hist_aid, hist_ts):
+    by_type: dict[int, list[int]] = {}       # aid -> [clicks, carts, orders] in the history
+    last_buy: dict[int, int] = {}            # aid -> time of its last cart or order
+    for a, t, ty in zip(hist_aid, hist_ts, typ[:k]):
         views[a] = views.get(a, 0) + 1
         last_seen[a] = t
+        by_type.setdefault(a, [0, 0, 0])[ty] += 1
+        if ty != 0:
+            last_buy[a] = t
     local = datetime.fromtimestamp(now / 1000, tz=timezone.utc).astimezone(BERLIN)
 
     n = len(keep)
@@ -133,7 +138,8 @@ def session_rows(s: dict, neighbours: dict, trending: dict[int, list[int]],
     }
     for c in SESSION_COLS:
         rows["s_" + c] = [feats[c]] * n
-    cols = ("aid", "in_recent", "recent_rank", "views", "secs_since_view", "covis_score", "covis_hits",
+    cols = ("aid", "in_recent", "recent_rank", "views", "secs_since_view", "n_clicked", "n_carted", "n_ordered",
+            "secs_since_buy", "covis_score", "covis_hits",
             "src_recent", "src_covis", "src_trending", "trend_rank", "y_click", "y_cart", "y_order")
     for c in cols:
         rows[c] = []
@@ -144,6 +150,11 @@ def session_rows(s: dict, neighbours: dict, trending: dict[int, list[int]],
         rows["recent_rank"].append(recent_rank.get(c, -1))
         rows["views"].append(views.get(c, 0))
         rows["secs_since_view"].append((now - last_seen[c]) / 1000 if c in last_seen else -1.0)
+        bt = by_type.get(c, (0, 0, 0))
+        rows["n_clicked"].append(bt[0])
+        rows["n_carted"].append(bt[1])
+        rows["n_ordered"].append(bt[2])
+        rows["secs_since_buy"].append((now - last_buy[c]) / 1000 if c in last_buy else -1.0)
         rows["covis_score"].append(acc.get(c, 0.0))
         rows["covis_hits"].append(hits.get(c, 0))
         rows["src_recent"].append(int(c in recent_rank))
@@ -159,7 +170,7 @@ def session_rows(s: dict, neighbours: dict, trending: dict[int, list[int]],
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--split", choices=("train", "eval"), required=True)
-    ap.add_argument("--sessions", type=int, default=100_000)
+    ap.add_argument("--sessions", type=int, default=500_000, help="training sessions (train split)")
     ap.add_argument("--seed", type=int, default=7)
     args = ap.parse_args()
     events_path = "data/parquet/train_events.parquet"

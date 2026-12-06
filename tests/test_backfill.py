@@ -28,8 +28,9 @@ def test_point_in_time_and_labels():
     assert r["y_click"][i3] == 1 and r["src_covis"][i3] == 1 and r["src_trending"][i3] == 1
     assert r["y_cart"][i2] == 1 and r["views"][i2] == 1 and r["secs_since_view"][i2] == 60.0
     assert r["y_order"][i9] == 1 and r["covis_hits"][i9] == 1
-    # the future cart of aid 2 (event 4) must not count as a view
-    assert r["views"][rows[1]] == 2
+    # the future cart of aid 2 (event 4) must not count as a view or a cart
+    assert r["views"][rows[1]] == 2 and r["n_clicked"][rows[1]] == 2
+    assert r["n_carted"][i2] == 0 and r["secs_since_buy"][i2] == -1.0
 
 
 def test_sampling_keeps_positives_and_drops_misses():

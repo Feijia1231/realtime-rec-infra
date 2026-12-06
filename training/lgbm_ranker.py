@@ -13,6 +13,7 @@ Models: data/models/lgbm_{target}.txt; results: eval/results/ranker.json.
 
 from __future__ import annotations
 
+import argparse
 import json
 import sys
 import time
@@ -66,15 +67,25 @@ def top_lists(ev: pl.DataFrame, order_col: str | None, session_order: list[int],
 
 
 def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--max-train-sessions", type=int, default=0, help="use a random N of the kept training sessions")
+    ap.add_argument("--drop", default="", help="comma-separated features to leave out (ablation)")
+    ap.add_argument("--tag", default="", help="suffix for the results file")
+    args = ap.parse_args()
     t0 = time.perf_counter()
     train = pl.read_parquet("data/backfill/train.parquet")
+    if args.max_train_sessions:
+        ids = train["session_id"].unique().sort().to_numpy()  # random subset: low ids are older, longer sessions
+        keep = np.random.default_rng(7).choice(ids, size=min(args.max_train_sessions, len(ids)), replace=False)
+        train = train.filter(pl.col("session_id").is_in(keep.tolist()))
     ev = pl.read_parquet("data/backfill/eval.parquet")
     eval_set = pl.read_parquet("data/eval/week4_eval.parquet")
     order = eval_set["session_id"].to_list()
-    features = [c for c in train.columns if c not in NOT_FEATURES]
+    dropped = {f for f in args.drop.split(",") if f}
+    features = [c for c in train.columns if c not in NOT_FEATURES and c not in dropped]
     print(f"{len(features)} features: {', '.join(features)}", flush=True)
 
-    out_dir = Path("data/models")
+    out_dir = Path("data/models") / (args.tag.strip("_") or "main")
     out_dir.mkdir(parents=True, exist_ok=True)
     x_eval = ev.select(features).to_numpy()
     results, importance = {}, {}
@@ -98,7 +109,7 @@ def main() -> None:
               f"ability {b / c:.3f} -> {r / c:.3f}", flush=True)
 
     Path("eval/results").mkdir(parents=True, exist_ok=True)
-    Path("eval/results/ranker.json").write_text(json.dumps({"results": results, "importance": importance}, indent=1))
+    Path(f"eval/results/ranker{args.tag}.json").write_text(json.dumps({"results": results, "importance": importance}, indent=1))
     for name, imp in importance.items():
         print(f"{name} top features (gain share): " + ", ".join(f"{f} {g:.2f}" for f, g in imp))
     print(f"total {time.perf_counter() - t0:.0f}s")
