@@ -1,0 +1,73 @@
+// Command gateway is the minimal recommendation gateway: session + trending retrieval
+// from Redis, request-time context features, fallbacks and Prometheus metrics.
+//
+//	go run . -redis-addr localhost:6379
+package main
+
+import (
+	"context"
+	"flag"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/prometheus/client_golang/prometheus/promhttp"
+	"github.com/redis/go-redis/v9"
+	"google.golang.org/grpc"
+
+	pb "github.com/Feijia1231/realtime-rec-infra/serving/gateway/recpb"
+)
+
+func main() {
+	addr := flag.String("addr", ":50051", "gRPC listen address")
+	metricsAddr := flag.String("metrics-addr", ":9102", "HTTP address for /metrics")
+	redisAddr := flag.String("redis-addr", "localhost:6379", "Redis address")
+	redisDB := flag.Int("redis-db", 0, "Redis db")
+	// Q11: measured on an idle machine, HGETALL p99 < 0.4 ms and 5004/5005 calls <= 3.2 ms;
+	// 5 ms keeps false timeouts rare while a stuck Redis costs a request at most 5 ms.
+	redisTimeout := flag.Duration("redis-timeout", 5*time.Millisecond, "budget for all Redis calls of one request")
+	k := flag.Int("k", 100, "default number of candidates")
+	trendingN := flag.Int("trending-n", 200, "top-n trending items read per window")
+	trendingTTL := flag.Duration("trending-ttl", 30*time.Second, "re-read a cached trending window after this")
+	flag.Parse()
+
+	rdb := redis.NewClient(&redis.Options{
+		Addr: *redisAddr, DB: *redisDB,
+		ContextTimeoutEnabled: true, // go-redis ignores context deadlines on sockets unless this is set
+		MaxRetries:            -1,   // no retries: a retry after a timeout would blow the request budget
+		DialTimeout:           *redisTimeout,
+	})
+
+	s := &server{rdb: rdb, trending: newTrendingCache(rdb, *trendingN, *trendingTTL),
+		redisTimeout: *redisTimeout, defaultK: *k}
+
+	lis, err := net.Listen("tcp", *addr)
+	if err != nil {
+		log.Fatal(err)
+	}
+	g := grpc.NewServer()
+	pb.RegisterRecommenderServer(g, s)
+
+	mux := http.NewServeMux()
+	mux.Handle("/metrics", promhttp.Handler())
+	go func() { log.Println(http.ListenAndServe(*metricsAddr, mux)) }()
+
+	go func() {
+		ch := make(chan os.Signal, 1)
+		signal.Notify(ch, syscall.SIGINT, syscall.SIGTERM)
+		<-ch
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		go func() { <-ctx.Done(); g.Stop() }()
+		g.GracefulStop() // finish in-flight requests, then exit
+	}()
+
+	log.Printf("gateway on %s, metrics on %s, redis %s db %d, timeout %s", *addr, *metricsAddr, *redisAddr, *redisDB, *redisTimeout)
+	if err := g.Serve(lis); err != nil {
+		log.Fatal(err)
+	}
+}

@@ -176,7 +176,20 @@ Open (next):
   - Your answer: use the checkpoint. Correction: the right idea (fall back to a saved copy), wrong copy. Spark's checkpoint is Spark's internal format (5 GB for sessions), on disk, on the Spark machine: unreadable for the gateway and far too slow.
   - Decision: the gateway keeps the last successfully read trending top 200 in memory and refreshes it in the background. Session features are per user (12.8M) and are not cached.
   - Redis error or timeout: session = new session (counts 0, no recent aids); retrieval = in-memory trending only. Never an error, never wait past the timeout. The response carries `degraded=true` and a metric counts degraded requests by reason.
-  - Still open: the timeout value (set from measured Redis latency, not guessed) and whether to stop trying Redis for a while after repeated failures (circuit breaker).
+  - Timeout (decided). Measured with the gateway on an idle machine (one client, one session, 5,000 requests): end-to-end p50 0.18 ms, p95 0.25 ms, p99 0.33 ms; Redis `HGETALL` 4,895/5,005 calls <= 0.2 ms, 5,004 <= 3.2 ms, all <= 6.4 ms. With Redis paused (`docker pause`) and the 50 ms draft timeout: 20/20 requests degraded, p50 51.9 ms.
+    - Your answer: too large and every request waits for nothing while Redis is stuck; too small and normal calls are misjudged as timeouts. Decision: 5 ms. To re-measure under concurrent load.
+    - One budget per request, shared by the session read and the trending read (`context.WithTimeout`): with a budget per call a stuck Redis would cost 100 ms. Your answer: 100 ms. Correct.
+    - No retries (`MaxRetries: -1`). Your answer: a retry doesn't fit in the budget. Also: Redis is slow when it is busy, and retries double its load (retry storm).
+  - Circuit breaker. Your arithmetic: Redis down 10 min at 1,000 req/s with a 50 ms timeout = 600,000 requests x 50 ms = 30,000 s (8.3 h) of total waiting. Your fix: a maximum wait (that is the timeout, which every request still pays). Correction: after repeated failures stop calling Redis for a while (open), then let one request probe (half-open), close on success.
+  - Features from the future (`last_ts` > request time, e.g. request 14:00, `last_ts` 14:11). Your answer: offline evaluation would be far from reality. More precisely: `last_aids` at 14:11 contains the very items clicked between 14:00 and 14:11, i.e. the answers the 12/10 evaluation asks us to predict. Recall would look much better offline than it can ever be online (look-ahead leakage), so the gateway serves such a request as a new session (`session_from_future`).
+  - Lesson from testing: with snapshots off, restarting Redis = emptying Redis (4.4 GB of features). Use `docker pause` for outage tests; a real restart needs a rebuild (replay).
+- Found while reading the code (2026-12-05), to fix:
+  - Window boundary: the draft used `now - last_ts > 30 min`; Spark keeps (t - 30 min, t], so an event exactly 30 min old is out. Fixed to `>=` (test `TestWindowBoundaryMatchesSpark`).
+  - A malformed number in Redis parses as 0 without an error: no crash, but silent. Add a parse-error metric.
+  - An aid retrieved by both channels is tagged only with the first (recent), which undercounts trending in the per-channel evaluation. Tag every channel.
+  - Recent aids fill all k slots: a session idle for 3 days with 20 last aids gets 0 trending items. Needs a per-channel quota and/or an age cutoff (measured); do it on 12/7 with the third channel.
+  - When a cached trending window expires, every concurrent request reads Redis for the same list (cache stampede), right when Redis may be slow. Let one request read and the others wait for it (singleflight).
+  - Trending fallback freshness depends on steady traffic: live, `lastGood` is refreshed every 30 s; in a sparse test it can be any old window.
 
 ## Study questions (answer while building)
 

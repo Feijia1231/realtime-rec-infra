@@ -37,7 +37,7 @@ from pyspark.sql.streaming.state import GroupStateTimeout  # noqa: E402
 
 from streaming.features import session_features as sf  # noqa: E402
 from streaming.features.item_features import item_counts  # noqa: E402
-from streaming.redis_sink import write_items, write_sessions  # noqa: E402
+from streaming.redis_sink import write_items, write_sessions, write_trending  # noqa: E402
 
 KAFKA_PKG = "org.apache.spark:spark-sql-kafka-0-10_2.13:4.0.1"
 WATERMARK = "10 minutes"                 # how late (event time) an event may arrive
@@ -192,12 +192,14 @@ def main() -> None:
 
         def sink_items(df, batch_id):
             t0 = time.perf_counter()
-            n, w, s = 0, 0, 0
+            n, w, s, tw = 0, 0, 0, 0
             client = redis.Redis(**redis_kw)
             for chunk_rows in _chunks(df.toLocalIterator(), 5000):
-                cw, cs = write_items((r.asDict() for r in chunk_rows), client)
-                n, w, s = n + len(chunk_rows), w + cw, s + cs
-            report("items", batch_id, t0, n, w, s)
+                rows = [r.asDict() for r in chunk_rows]
+                cw, cs = write_items(rows, client)
+                tw += write_trending(rows, client)[0]
+                n, w, s = n + len(rows), w + cw, s + cs
+            report("items", batch_id, t0, n, w, s, f", trending updated {tw:,}")
 
         queries.append(trig(
             items.writeStream.queryName("items").outputMode("update")

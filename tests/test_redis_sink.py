@@ -44,3 +44,20 @@ def test_item_window_grows_then_moves_on(r):
     write_items([item(7200, 1)], r)          # next window: accepted even though n is smaller
     assert write_items([item(3600, 9)], r) == (0, 1)   # old window: rejected
     assert r.hget("item:7", "win_end") == "7200" and r.hget("item:7", "n") == "1"
+
+
+def counts(aid, win_end, clicks, carts=0, orders=0):
+    return {"aid": aid, "win_end": win_end, "clicks_1h": clicks, "carts_1h": carts, "orders_1h": orders}
+
+
+def test_trending_only_goes_up_and_is_trimmed(r, monkeypatch):
+    import streaming.redis_sink as sink
+    monkeypatch.setattr(sink, "TRENDING_KEEP", 2)
+    assert sink.write_trending([counts(1, 100, 10), counts(2, 100, 5, carts=1)], r) == (2, 0)
+    assert sink.write_trending([counts(1, 100, 4)], r) == (0, 1)      # replayed older count: ignored
+    assert r.zscore("trending:100", 1) == 10
+    assert r.zscore("trending:100", 2) == 5 + 11.5                    # a cart counts 11.5 clicks
+    sink.write_trending([counts(3, 100, 1, orders=1)], r)              # 39.2: top, trims the lowest
+    assert r.zrevrange("trending:100", 0, -1) == ["3", "2"]
+    sink.write_trending([counts(1, 100, 50)], r)                       # trimmed aid returns with full score
+    assert r.zrevrange("trending:100", 0, -1) == ["1", "3"]

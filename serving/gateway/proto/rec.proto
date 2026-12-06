@@ -1,0 +1,61 @@
+syntax = "proto3";
+
+package rec.v1;
+
+option go_package = "github.com/Feijia1231/realtime-rec-infra/serving/gateway/recpb";
+
+// Minimal recommendation gateway (design: docs/design-questions.md Q11).
+service Recommender {
+  rpc Recommend(RecommendRequest) returns (RecommendResponse);
+}
+
+message RecommendRequest {
+  int64 session_id = 1;
+  // "Now" in UTC ms. Set by evaluation replays (the event's own time);
+  // 0 for live traffic, then the gateway uses its wall clock.
+  int64 request_ts = 2;
+  // Number of candidates to return; 0 means the server default.
+  int32 k = 3;
+}
+
+message Candidate {
+  int64 aid = 1;
+  Source source = 2;
+  double score = 3;  // trending score; 0 for recent aids
+}
+
+enum Source {
+  SOURCE_UNSPECIFIED = 0;
+  SOURCE_RECENT = 1;    // the session's own recent aids, most recent first
+  SOURCE_TRENDING = 2;  // site-wide top items of the last closed hour
+}
+
+// Features as the gateway used them, after the staleness rules.
+message SessionFeatures {
+  bool found = 1;        // false: no key in Redis (new session or lost), or Redis failed
+  bool idle = 2;         // idle > 30 min: window counts forced to 0
+  int64 last_ts = 3;
+  int32 clicks_30m = 4;
+  int32 carts_30m = 5;
+  int32 orders_30m = 6;
+  int32 distinct_aids_30m = 7;
+  double mean_gap_s_30m = 8;
+  repeated int64 last_aids = 9;
+}
+
+// Calendar features in Europe/Berlin, computed at request time.
+message ContextFeatures {
+  int32 hour = 1;
+  int32 weekday = 2;  // 0 = Sunday ... 6 = Saturday (Go's time.Weekday)
+  bool is_weekend = 3;
+}
+
+message RecommendResponse {
+  repeated Candidate candidates = 1;
+  SessionFeatures session = 2;
+  ContextFeatures context = 3;
+  int64 now_ts = 4;              // the "now" the gateway used
+  int64 trending_win_end = 5;    // which hourly window trending came from
+  bool degraded = 6;
+  repeated string degraded_reasons = 7;
+}

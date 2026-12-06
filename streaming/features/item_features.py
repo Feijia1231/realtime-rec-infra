@@ -10,6 +10,15 @@ from pyspark.sql import functions as F
 
 ITEM_WINDOW = "1 hour"
 
+# Trending score (design-questions Q11, decided 2026-12-05): inverse event frequency in OTTO
+# (clicks 89.85%, carts 7.80%, orders 2.35%), so each type contributes equally overall.
+CART_WEIGHT = 11.5
+ORDER_WEIGHT = 38.2
+
+
+def trending_score(clicks: int, carts: int, orders: int) -> float:
+    return clicks + CART_WEIGHT * carts + ORDER_WEIGHT * orders
+
 
 def item_counts(events: DataFrame) -> DataFrame:
     """events: columns aid, type (0 click / 1 cart / 2 order), event_time (timestamp)."""
