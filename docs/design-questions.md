@@ -130,13 +130,18 @@ write, restart, and check that no counter is double-counted.
   - Item counts were not deduplicated: Kafka keeps duplicates, so counts were too high. Caught only by the parity check. Fix: `dropDuplicatesWithinWatermark(["session_id","seq"])` before item counts and the log.
 - Review questions (skipped 2026-12-04, revisit before interviews): which mechanism blocked each duplicate set (seq state vs watermark); why item writes get stale-skipped inside one batch (two windows for the same aid written in random order; the older window is correctly rejected); why pin versions (reproducible environment).
 
-## Q10. Embedding-based retrieval: how do we train, index and evaluate it? (status: open, 12/7)
+## Q10. Embedding-based retrieval: how do we train, index and evaluate it? (status: in discussion, 2026-12-06)
 
 - Which data trains the item embeddings, and why must it end before the evaluation week?
 - HNSW vs IVF-PQ vs exact search: what do we trade (recall, latency, memory, build time) at ~1.8M items?
 - How do we measure retrieval separately from ranking (recall@K per channel and merged)?
   - Note (2026-12-05, from outside feedback on "multi-channel beats single-channel ItemCF by X%"): adding a channel almost always raises merged recall, so the total is not evidence. Report each channel's marginal gain (merged recall with vs. without that channel) at the same total candidate budget K, next to a reference point (a known OTTO baseline / leaderboard score).
 - What happens to items that appear after the index was built (freshness / cold start)?
+- Answers so far (2026-12-06):
+  - Training on week 4 too: your answer: the results overlap with the answers, there is a term for it. That is data leakage (the 12/5 `session_from_future` problem again): embeddings would have seen the co-occurrences the evaluation asks for, so offline recall would be too optimistic, not useless. Decision: item2vec and co-visitation are built from weeks 1-3 only; week 4 is for evaluation.
+  - Exact search: your answer: latency too high. One query is 1,855,603 x 64 = ~119M multiply-adds; to be measured against HNSW, not guessed. Approximate search is acceptable at the retrieval stage: it returns 100-200 candidates for ranking to sort, so missing one true neighbour costs little.
+  - New items: no vector (and no co-visitation neighbours) until retrained; embedding retrieval can't surface them. Your answer: trending can. Also recent aids, once the user has viewed it.
+- Decision: add a co-visitation channel (weeks 1-3, top-K neighbours per aid) on 12/7 morning, before item2vec, as the reference point; 12/13 buffer if 12/7 overflows.
 
 ## Q11. Gateway: reading features from Redis (status: in progress, 2026-12-05)
 
