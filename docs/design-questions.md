@@ -258,6 +258,15 @@ Open (next):
   - Final run, warm pool: c=1 4,903 req/s p99 0.35 ms; c=4 8,604 req/s p99 0.48 ms; c=16 30,316 req/s p99 0.87 ms; **c=64 41,312 req/s p99 3.0 ms, 0 degraded**. c=128 and c=256: throughput flat at ~21k req/s, the CPU is saturated (gateway 379%, client on the same machine), requests queue past the 10 ms budget and the breaker opens. That is overload, not a Redis problem; capacity beyond c=64 needs the client on another machine to measure.
   - Code questions. Why let only one probe through after the cooldown? Your answer: a Redis that just came back could be knocked over again. Correct: opening for everyone at once lets the backlog hit it, it fails, the breaker reopens (flapping). Why is a missing key (`redis.Nil`) not a failure? Your answer: every new user would count as a failure and the breaker would open for no reason. Correct: `nil` is a healthy answer; counting it would open the breaker on a few new sessions in a row, and more often the more new users arrive.
 
+## Q12. Generative recommender: what does it do, and how big is the vocabulary? (status: in discussion, 2026-12-06)
+
+- Constraint: OTTO items are anonymous integer ids (no titles, text or images), so the LLM part works on id sequences (generative recommendation), not on language.
+- Options discussed: A generative retrieval (a small GPT-style model generates next items with beam search), B LLM-style serving (KV-cache reuse, incremental decoding, batching), C both. Your choice: C.
+- Retrieval or ranking? Your question: which does the market ask for more, and is LightGBM still needed. Answer:
+  - Production generative recommenders are used for both (published examples: retrieval with semantic ids, ranking with long user-history sequences, and end-to-end systems replacing parts of the cascade). Ranking is where most of a recommender team's model iteration happens, and gradient-boosted trees / deep CTR models remain the standard rankers.
+  - With ids only, a ranker's strength is cross features (co-visitation score, recency, counts, trending), which LightGBM handles well and cheaply. Decision: the generative model is a retrieval channel; LightGBM stays as the ranker and gets the generative model's score as a feature. This keeps the backfill and the Milestone 2 consistency check meaningful (they exist for the ranker's features).
+- Open: item vocabulary: keep only the N most frequent ids (simple; rare items can never be generated) or semantic ids (a few short codes per item, e.g. (12, 305, 7), built by clustering, here from co-visitation). Where to train: this Mac (no NVIDIA GPU, small models only) or ICE H100 (queue, shared with vllm-gr).
+
 ## Study questions (answer while building)
 
 Status: **open**

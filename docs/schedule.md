@@ -16,8 +16,10 @@ Daily throughout: LeetCode, applications.
 | 12/6 | Evaluation set (100k week-4 sessions, random cut) + baseline recall; co-visitation channel (weeks 1-3) and its marginal gain | done (Q10) |
 | **12/6 (today)** | Point-in-time backfill of training features, reusing `session_features.update()` and `item_counts()`; training candidates from recent + co-visitation + trending. Co-visitation into the gateway as the third channel (with per-channel quotas) if time allows, else 12/7 | |
 | **12/7** | LightGBM pre-ranker (Top 200); evaluation: retrieval recall vs ranking quality, separately; **Milestone 2**: online/offline consistency check on logged features, simplified release gate + rollback (model and config versioned together), A/B experiment design doc (design only, no results) | |
-| **12/8** | Ray Data + Ray Train (CPU DDP, gloo) Transformer reranker (2 layers, dim 64, seq ~20; fallback MLP); rerank serving in the gateway (Top 50); dynamic batching + ONNX. **Project ends.** If it doesn't fit: gateway integration and ONNX move to 12/9 | |
-| 12/17-12/18 (can move to 12/9-12/10 if the project ends 12/8) | vllm-gr trace-driven workload experiment (read #970 code first) | |
+| **12/8** | **Generative recommender, training** (option C, decided 12/6): small decoder-only model over session sequences (item vocabulary: open, Q12), trained with Ray Data + Ray Train; offline recall as a 4th retrieval channel (generative retrieval, beam search) and its marginal gain on the week-4 set; its score as a LightGBM feature | |
+| 12/9 | **Generative recommender, serving**: incremental decoding with a per-session KV cache (only new events are prefilled), dynamic batching, ONNX if it fits; into the gateway with timeouts and fallback; measure prefill saved, latency, throughput under replayed session traffic | |
+| 12/10 | Buffer; README and retro. **Project ends** | |
+| 12/11-12/12 | vllm-gr trace-driven workload experiment (read #970 code first); reuses the 12/9 KV-cache measurements and the OTTO replayer | |
 | 12/17-1/15 | Interview prep: LeetCode, ML system design, A/B testing, mock interviews on this project; applications and referrals | |
 
 ## Cut order (if behind)
@@ -26,9 +28,10 @@ INT8 -> ONNX -> dynamic batching -> small items -> eval metrics -> manual rollba
 
 ## Never cut
 
-Dedup, checkpoint recovery, fallbacks, failure drill, consistency check, eval gate, Ray training, rerank integration.
+Dedup, checkpoint recovery, fallbacks, failure drill, consistency check, eval gate, Ray training, generative model in the gateway.
 
 ## Course sections (Wang Shusen, recommender systems), watched just before they're needed
 
 - Before 12/7: ranking (multi-objective, user behavior sequence modeling)
+- Before 12/8: generative recommendation (HSTU, TIGER semantic IDs)
 - After 12/17: overview, metrics, A/B testing

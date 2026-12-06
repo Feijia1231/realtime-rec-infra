@@ -49,3 +49,10 @@ idempotent instead of trying to get exactly-once from Redis. See design-question
 - Why: the schedule was compressed to end the project on 12/8 (backfill 12/6, LightGBM + Milestone 2 on 12/7, Transformer rerank on 12/8). Co-visitation already closed much of the gap: merged recall@20 clicks 0.282 -> 0.378, @200 0.299 -> 0.467 (Q10). Item2vec learns from the same co-occurrence signal, so its extra gain on top of co-visitation was expected to be small, and measuring it would cost most of a day.
 - Cost: no vector index / ANN serving in the project; "what does an embedding channel add after co-visitation" stays unanswered.
 - Replaces the 2026-12-05 entry "add embedding-based retrieval".
+
+## 2026-12-06: generative recommender instead of the Transformer reranker (option C)
+
+- Decision: the project gets an LLM-style component: a small decoder-only model over item-id sequences that generates candidates (a 4th retrieval channel) and is served LLM-style (per-session KV cache, incremental decoding, dynamic batching) in the gateway. It replaces the planned 12/8 Transformer reranker. LightGBM stays as the ranker; the generative model's score becomes one of its features.
+- Why: the job target is search/ads/rec plus LLMs, and the compressed schedule freed ~6 days (end moved from 12/16). OTTO has no item text, so LLM-reads-the-description approaches are impossible; generative recommendation on ids is the LLM method that fits the data. It also connects to the vllm-gr work (serving the same kind of model).
+- Alternatives: A only (model, no serving work), B only (serving work on the old reranker), LLM text reranking (no text in OTTO).
+- Open (Q12): item vocabulary (top-N ids vs semantic ids), where to train (Mac vs ICE H100).
