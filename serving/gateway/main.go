@@ -34,7 +34,13 @@ func main() {
 	k := flag.Int("k", 100, "default number of candidates")
 	trendingN := flag.Int("trending-n", 200, "top-n trending items read per window")
 	trendingTTL := flag.Duration("trending-ttl", 30*time.Second, "re-read a cached trending window after this")
-	brThreshold := flag.Int("breaker-threshold", 5, "consecutive Redis failures that open the circuit breaker")
+	// A new connection can't be opened inside the budget under load: 64 simultaneous connects
+	// through Docker Desktop's port forwarding took p50 12.6 ms (60 of 64 over 10 ms), so a cold
+	// pool fails, never grows, and keeps failing. Open them up front.
+	minIdle := flag.Int("redis-min-idle", 64, "Redis connections to open at startup and keep idle")
+	brRatio := flag.Float64("breaker-ratio", 0.5, "open the Redis breaker when this share of calls fails ...")
+	brMinCalls := flag.Int("breaker-min-calls", 20, "... over at least this many calls ...")
+	brWindow := flag.Duration("breaker-window", time.Second, "... in this window")
 	brCooldown := flag.Duration("breaker-cooldown", time.Second, "how long the breaker stays open before one probe")
 	flag.Parse()
 
@@ -43,9 +49,10 @@ func main() {
 		ContextTimeoutEnabled: true, // go-redis ignores context deadlines on sockets unless this is set
 		MaxRetries:            -1,   // no retries: a retry after a timeout would blow the request budget
 		DialTimeout:           *redisTimeout,
+		MinIdleConns:          *minIdle,
 	})
 
-	br := newBreaker(*brThreshold, *brCooldown)
+	br := newBreaker(*brRatio, *brMinCalls, *brWindow, *brCooldown)
 	br.onChange = func(from, to breakerState) {
 		breakerStateGauge.Set(float64(to))
 		breakerTransitions.WithLabelValues(to.String()).Inc()

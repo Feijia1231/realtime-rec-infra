@@ -70,11 +70,11 @@ crash and never had another event to rewrite it.
 
 ### Gateway (design: [Q11](docs/design-questions.md))
 
-| | Measured (idle machine, one client, 5,000 requests) |
+| | Measured (client on the same 14-core machine, 200k sampled sessions, 50,000 requests per level) |
 |---|---|
-| End-to-end latency, Redis healthy | p50 0.19 ms, p95 0.29 ms, p99 0.48 ms (one client); 4 concurrent clients: 0 degraded, p99 0.61 ms |
-| Redis paused (`docker pause`) | every request answered (trending only, `degraded=true`): first 5 pay the Redis timeout, then the circuit breaker opens and the p50 is 0.05 ms |
-| Redis back | first probe after the 1 s cooldown closes the breaker; 2,000 requests, 0 degraded |
+| End-to-end latency, Redis healthy | 1 request in flight: 4,903 req/s, p50 0.20 ms, p99 0.35 ms; 16: 30,316 req/s, p99 0.87 ms; **64: 41,312 req/s, p99 3.0 ms, 0 degraded** |
+| Redis paused (`docker pause`) | every request answered (trending only, `degraded=true`): the circuit breaker opens once >= 50% of >= 20 calls in 1 s fail; then p50 0.16 ms at 16 in flight |
+| Redis back | the first probe after the 1 s cooldown closes the breaker |
 
 Request-time rules the gateway applies to Redis features:
 
@@ -147,7 +147,7 @@ nohup .venv/bin/python tools/load_test.py > logs/load_test_run.log 2>&1 &   # re
 
 - One machine: single Kafka broker (no replication), Spark `local[*]`, one Redis. Broker loss is not covered.
 - Redis has no persistence by design, so restarting it means rebuilding it from a replay. Use `docker pause`, not a restart, to test outages.
-- Under 16+ concurrent requests (client on the same machine) ~0.2% of Redis calls exceed the 10 ms budget, and 5 in a row open the circuit breaker for 1 s, so most requests degrade. Redis itself answers in ~12 us; the tail is Docker Desktop networking and CPU contention. A failure-rate breaker is the next fix ([Q11](docs/design-questions.md)).
+- Load was generated on the same machine as the gateway. Above 64 requests in flight the CPU saturates (~21k req/s), requests queue past the 10 ms Redis budget and the breaker opens; real capacity needs a client on another machine.
 - Recent aids can fill all `k` slots (a long-idle session gets no trending items). A per-channel quota comes with the third channel on 12/7.
 - The full-data run was checked by key counts and the missing-session analysis, not by a full parity recomputation (the parity check covers the 2M-event drills).
 
