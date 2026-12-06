@@ -39,6 +39,6 @@ idempotent instead of trying to get exactly-once from Redis. See design-question
 - Timestamps are stored and sent as UTC ms; calendar features (hour, weekday, weekend) use `Europe/Berlin`, never the machine's zone. UTC would give 4.0% of OTTO events the wrong weekday.
 - Trending: Spark writes `trending:<win_end>` sorted sets (`ZADD` full scores, score = clicks + 11.5 carts + 38.2 orders); the gateway reads the top 200 of the last closed hour. Alternatives: scanning item keys per request (far too slow), a gateway-side cache only (would still need a ranked source).
 - Fallback: in-memory last-good trending list; on Redis error/timeout the request is served as a new session from that list with `degraded=true`, counted in metrics.
-- Redis timeout 5 ms per request (shared by all Redis calls of the request), no retries; from measured latency (HGETALL 5,004/5,005 calls <= 3.2 ms on an idle machine), to re-check under concurrent load.
+- Redis timeout per request (shared by all Redis calls of the request), no retries: 5 ms from idle-machine latency (HGETALL 5,004/5,005 calls <= 3.2 ms), raised to 10 ms (2026-12-06) after timeouts under 16+ concurrent requests.
 - Trending sets keep only the top 1,000 per hour: all (hour, aid) pairs would be 82,377,714 members; 672 windows x 1,000 measured at +57 MB in Redis.
 - Redis circuit breaker: open after 5 consecutive failures, 1 s cooldown, one probe (half-open). A dead Redis then costs ~0.05 ms per request instead of the full timeout. Threshold and cooldown are first values, to revisit with real traffic.

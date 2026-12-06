@@ -27,9 +27,10 @@ func main() {
 	metricsAddr := flag.String("metrics-addr", ":9102", "HTTP address for /metrics")
 	redisAddr := flag.String("redis-addr", "localhost:6379", "Redis address")
 	redisDB := flag.Int("redis-db", 0, "Redis db")
-	// Q11: measured on an idle machine, HGETALL p99 < 0.4 ms and 5004/5005 calls <= 3.2 ms;
-	// 5 ms keeps false timeouts rare while a stuck Redis costs a request at most 5 ms.
-	redisTimeout := flag.Duration("redis-timeout", 5*time.Millisecond, "budget for all Redis calls of one request")
+	// Q11: 5 ms was enough on an idle machine (HGETALL 5004/5005 <= 3.2 ms) but under 16+
+	// concurrent requests with the CPU saturated, 98 calls exceeded it and opened the breaker.
+	// 10 ms; the breaker bounds the cost of a dead Redis anyway.
+	redisTimeout := flag.Duration("redis-timeout", 10*time.Millisecond, "budget for all Redis calls of one request")
 	k := flag.Int("k", 100, "default number of candidates")
 	trendingN := flag.Int("trending-n", 200, "top-n trending items read per window")
 	trendingTTL := flag.Duration("trending-ttl", 30*time.Second, "re-read a cached trending window after this")

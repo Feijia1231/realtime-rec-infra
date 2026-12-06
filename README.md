@@ -72,8 +72,8 @@ crash and never had another event to rewrite it.
 
 | | Measured (idle machine, one client, 5,000 requests) |
 |---|---|
-| End-to-end latency, Redis healthy | p50 0.19 ms, p95 0.29 ms, p99 0.48 ms; 1 request (0.02%) hit the 5 ms Redis timeout |
-| Redis paused (`docker pause`) | every request answered (trending only, `degraded=true`): first 5 pay the 5 ms timeout, then the circuit breaker opens and the p50 is 0.05 ms |
+| End-to-end latency, Redis healthy | p50 0.19 ms, p95 0.29 ms, p99 0.48 ms (one client); 4 concurrent clients: 0 degraded, p99 0.61 ms |
+| Redis paused (`docker pause`) | every request answered (trending only, `degraded=true`): first 5 pay the Redis timeout, then the circuit breaker opens and the p50 is 0.05 ms |
 | Redis back | first probe after the 1 s cooldown closes the breaker; 2,000 requests, 0 degraded |
 
 Request-time rules the gateway applies to Redis features:
@@ -147,7 +147,7 @@ nohup .venv/bin/python tools/load_test.py > logs/load_test_run.log 2>&1 &   # re
 
 - One machine: single Kafka broker (no replication), Spark `local[*]`, one Redis. Broker loss is not covered.
 - Redis has no persistence by design, so restarting it means rebuilding it from a replay. Use `docker pause`, not a restart, to test outages.
-- Gateway latency was measured with one sequential client on an idle machine; concurrent load is not measured yet.
+- Under 16+ concurrent requests (client on the same machine) ~0.2% of Redis calls exceed the 10 ms budget, and 5 in a row open the circuit breaker for 1 s, so most requests degrade. Redis itself answers in ~12 us; the tail is Docker Desktop networking and CPU contention. A failure-rate breaker is the next fix ([Q11](docs/design-questions.md)).
 - Recent aids can fill all `k` slots (a long-idle session gets no trending items). A per-channel quota comes with the third channel on 12/7.
 - The full-data run was checked by key counts and the missing-session analysis, not by a full parity recomputation (the parity check covers the 2M-event drills).
 

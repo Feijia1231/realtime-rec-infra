@@ -38,11 +38,11 @@ func (s *server) Recommend(ctx context.Context, req *pb.RecommendRequest) (*pb.R
 	var sess *pb.SessionFeatures
 	var h map[string]string
 	var err error
-	allowed := s.br.allow()
+	allowed, gen := s.br.allow()
 	if allowed {
 		h, err = s.rdb.HGetAll(rctx, "sess:"+strconv.FormatInt(req.SessionId, 10)).Result()
 		observeRedis("hgetall", t0, err)
-		s.br.record(isFailure(err))
+		s.br.record(gen, isFailure(err))
 	}
 	switch {
 	case !allowed: // breaker open: Redis is known to be down, don't wait for it

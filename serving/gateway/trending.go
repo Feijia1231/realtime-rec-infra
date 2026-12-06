@@ -87,7 +87,8 @@ func (c *trendingCache) get(ctx context.Context, winEnd int64) (items []*pb.Cand
 // fetch runs once per window at a time (inside singleflight). It has its own budget, so
 // a request that already spent most of its budget can't make the shared read fail for others.
 func (c *trendingCache) fetch(winEnd int64) ([]*pb.Candidate, error) {
-	if !c.br.allow() {
+	ok, gen := c.br.allow()
+	if !ok {
 		return nil, errBreakerOpen
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), c.timeout)
@@ -95,7 +96,7 @@ func (c *trendingCache) fetch(winEnd int64) ([]*pb.Candidate, error) {
 	t0 := time.Now()
 	zs, err := c.rdb.ZRevRangeWithScores(ctx, fmt.Sprintf("trending:%d", winEnd), 0, int64(c.n-1)).Result()
 	observeRedis("zrevrange", t0, err)
-	c.br.record(isFailure(err))
+	c.br.record(gen, isFailure(err))
 	if err != nil {
 		return nil, err
 	}

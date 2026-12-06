@@ -196,6 +196,13 @@ Open (next):
   - `Candidate.sources` lists every channel (proto field 4). Live check: session 4362779 got aid 1125638 tagged recent + trending.
   - `gateway_parse_errors_total{field}` counts malformed fields (value read as 0 / default).
   - `tools/load_test.py` counts session keys with SCAN instead of KEYS.
+- Concurrency test (2026-12-06; client and gateway on the same 14-core machine, 200,000 sampled sessions, `request_ts` 2022-08-28 22:00 UTC, 50,000 requests per level, closed loop):
+  - c=1: 3,956-4,905 req/s, p99 0.37-0.48 ms, 0 degraded. c=4: 0 degraded, p99 0.53-0.61 ms. From c=16 up almost every request degraded with the breaker open, so those latencies don't measure the Redis path.
+  - Bug found: a request let through while the breaker was closed finished after it had opened, and its success closed it without a probe (log: `open -> closed`). Your answer: late failures don't count either. Fix: results carry the generation they were allowed in and are ignored after any state change (`TestBreakerIgnoresLateResults`). Re-run: every reopen now goes through `half_open`.
+  - Timeouts under concurrency: 98 HGETALL calls over 5 ms in the first run. Your choice: raise the budget to 10 ms. Re-run: still 202 of 102,244 calls (0.2%) over 10 ms, and 5 in a row still open the breaker for 1 s.
+  - Redis itself is not slow: server-side HGETALL averages 12.5 us per call (`INFO commandstats`), and `redis-benchmark` inside the container does ~295k GET/s at p50 0.031 ms with 16 connections. The tail is on the host -> Docker Desktop port forwarding -> VM path and in CPU contention with the client on the same machine.
+  - Clients saw a few ~2 s maxima, but every request measured inside the gateway finished within 12.8 ms: the stall is in the client or the gRPC transport, not in the gateway. Not investigated yet.
+  - Open: "5 consecutive failures" is fragile when many requests are in flight: a burst of 5 slow calls out of thousands opens the breaker and degrades a full second of traffic.
   - Code questions. Why let only one probe through after the cooldown? Your answer: a Redis that just came back could be knocked over again. Correct: opening for everyone at once lets the backlog hit it, it fails, the breaker reopens (flapping). Why is a missing key (`redis.Nil`) not a failure? Your answer: every new user would count as a failure and the breaker would open for no reason. Correct: `nil` is a healthy answer; counting it would open the breaker on a few new sessions in a row, and more often the more new users arrive.
 
 ## Study questions (answer while building)
