@@ -282,6 +282,24 @@ Open (next):
   - Eval (week 4, the recall evaluation set, all candidates): 19,997,143 rows, 37 s. Click answers among the candidates: 45,765 of 98,044 sessions = 0.4668, exactly the merged recall@200 from `eval/recall.py`: the backfill retrieves the same candidates.
   - Bug found: Spark writes a directory with `.crc` files next to the Parquet parts; read it with a `*.parquet` glob.
 
+## Q14. LightGBM ranker (status: decided 2026-12-06)
+
+- One model or three? Your answer: three (click, cart, order). Correct: the patterns differ (orders are mostly items already viewed or carted; the next click is often new), so each model weighs features its own way.
+- Objective? Your answer: learning to rank (LambdaRank). Correct: it optimises the order inside a session, which is what recall@20 measures. LambdaRank learns only from groups with both positives and negatives, so each model trains on the sessions with at least one positive of its type.
+- How to separate retrieval from ranking? Your answer: a missing answer is retrieval's fault; with the answer among the candidates it measures ranking. Reported: (1) retrieval ceiling = answers among the 200 candidates; (2) end-to-end recall@20 after ranking; (3) ranking ability = (2) / (1). Baseline order: the merge order (recent -> co-visitation -> trending), recall@20 clicks 0.3777.
+- First results (measured 2026-12-06, `training/lgbm_ranker.py`, `eval/results/ranker.json`; 22 features, early stopping on 10% of training sessions, 30 s in total):
+
+  | target | ceiling @200 | merge order @20 | LightGBM @20 | ranking ability | train sessions | best iteration |
+  |---|---|---|---|---|---|---|
+  | clicks | 0.4668 | 0.3777 | **0.3853** | 0.809 -> 0.825 | 33,786 | 115 |
+  | carts | 0.3877 | 0.2962 | **0.3012** | 0.764 -> 0.777 | 7,837 | 46 |
+  | orders | 0.5873 | 0.5185 | **0.5269** | 0.883 -> 0.897 | 4,553 | 21 |
+
+  - Gains are small: clicks +0.76 points (se 0.14, real), carts +0.50 (se ~0.33), orders +0.84 (se ~0.57, not clearly above noise). The merge order is already a strong hand-made ranking: recent aids first, then co-visitation by score.
+  - Most of the loss is retrieval: the ceiling caps clicks at 0.467, and ranking already places 81-90% of retrieved answers in the top 20.
+  - Top features (gain share): clicks in_recent 0.31, covis_score 0.24; carts views 0.37; orders views 0.50, secs_since_view 0.30. "Views" counts every event type: features by type (carted / ordered before in the session) are missing.
+  - Few training sessions for carts and orders (4,553 for orders; the model stops after 21 trees). Next levers: more training sessions, type-aware history features.
+
 ## Study questions (answer while building)
 
 Status: **open**
