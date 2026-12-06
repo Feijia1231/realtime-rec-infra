@@ -147,6 +147,25 @@ write, restart, and check that no counter is double-counted.
   - The cut time is the request time: features, trending window and recent aids must be as of that moment (`request_ts`, Q11), never later.
   - What counts as "together"? Your answer: not if more than a day apart. Decision: pairs within 24 h in the same session. Long sessions make many pairs (495 events -> ~122k pairs), so the number of pairs per session may need a cap; measure first.
   - Clicks vs carts vs orders? Your answer: carts and orders weigh more (same reason as trending). Decision: weight a pair by the type of the second item; compare weighted vs unweighted on cart / order recall instead of fixing weights by hand.
+- Evaluation set (decided 2026-12-06). Week 4 starts 2022-08-22 00:00 Berlin (1661119200000 ms). 1,801,251 sessions start in week 4 (all have >= 2 events; 442,986 with a cart, 173,119 with an order); 3,521,833 more span weeks 3 -> 4.
+  - Which sessions? Your answer: also those spanning weeks 3 -> 4; their week-3 events being in the training data is not leakage. Correct: leakage means seeing the answer, and those events are part of the question (history); a live model is also trained on the past. Rule: the cut is at an event at or after week 4 start, so every answer event is in week 4. Using only sessions that start in week 4 would bias the test toward short, new sessions.
+  - How many? Your answer: 100,000 sessions, fixed seed. Standard error of a recall near 0.5 is about sqrt(0.25 / n): 0.5 points at n = 10,000, 0.16 points at n = 100,000. Only sessions with orders after the cut count for order recall, so report the actual n per type and its error.
+  - Sessions with no answer of a type: your answer: leave them out of that type. Recall per type = sum of hits / sum of min(K, number of answers) over sessions that have answers of that type (OTTO's formula; the min(K) keeps a perfect score reachable).
+  - Request time = the time of the last history event (the gateway is called right after it); recent aids and trending are taken as of then.
+- Baseline (measured 2026-12-06, `eval/build_eval_set.py` + `eval/recall.py`, results in `eval/results/baseline.json`):
+  - Eligible sessions (an event in week 4): 5,323,084; sampled 100,000 (seed 42), built in 3.8 s, peak 3.0 GB. With answers: next click 98,044 (se 0.14 points), carts 17,197 (se 0.33), orders 7,747 (se 0.57).
+
+    | K | channel | clicks | carts | orders |
+    |---|---|---|---|---|
+    | 20 | recent | 0.2786 | 0.2465 | 0.4874 |
+    | 20 | trending | 0.0114 | 0.0119 | 0.0096 |
+    | 20 | merged | 0.2820 | 0.2490 | 0.4891 |
+    | 50 | merged | 0.2868 | 0.2523 | 0.4919 |
+    | 200 | trending | 0.0376 | 0.0369 | 0.0370 |
+    | 200 | merged | 0.2988 | 0.2641 | 0.5013 |
+
+  - Reading: almost half of ordered items were already viewed in the session; site-wide trending covers ~4% even at 200; ~70% of next clicks are items neither channel finds (new to the user), the gap co-visitation and embeddings have to fill.
+  - Code questions. Recent's cart recall drops from 0.2465 @20 to 0.2451 @50 with identical candidates: your answer: the denominator grows. Correct: min(K, answers) is larger for sessions with more than 20 carts. A request at 10:50 reads the window ending 10:00 (events 09:00-10:00), never events after the request: your answer: no look-ahead. Correct. Why sort session ids before sampling: your answer: otherwise the order isn't fixed. Correct: `group_by` output order varies between runs, so the same seed would pick different sessions and results wouldn't be reproducible.
 
 ## Q11. Gateway: reading features from Redis (status: in progress, 2026-12-05)
 
