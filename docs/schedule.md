@@ -17,7 +17,7 @@ Daily throughout: LeetCode, applications.
 | 12/8-12/9 AM | Point-in-time backfill reusing `session_features.update()` and `item_counts()`; training candidates come from the merged retrieval channels (incl. embedding ANN) | |
 | 12/9 PM-12/10 AM | LightGBM pre-ranker (Top 200) | |
 | 12/10 PM | Simplified evaluation: retrieval recall vs ranking quality, separately | |
-| 12/11-12/12 | **Milestone 2**: online/offline consistency check on logged features; simplified release gate + rollback (model and config versioned together) | |
+| 12/11-12/12 | **Milestone 2**: online/offline consistency check on logged features; simplified release gate + rollback (model and config versioned together); A/B experiment design doc (hypothesis, primary and guardrail metrics, randomization by `session_id` hash, sample size from the measured offline effect; no real users, so design only, no results) | |
 | 12/13 | Buffer / rest | |
 | 12/14 | Ray Data + Ray Train (CPU DDP, gloo) Transformer reranker: 2 layers, dim 64, seq ~20, OOV bucket, click/cart/order heads. Fallback: MLP | |
 | 12/15 | Rerank serving in the gateway (Top 50); encode session history once per request. Optional (cut first): rebuild the ANN index from the Transformer's item embeddings and compare recall with item2vec | |
