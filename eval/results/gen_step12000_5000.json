@@ -1,0 +1,146 @@
+{
+ "ckpt": "data/models/gen/step_012000.pt",
+ "step": 12000,
+ "sessions": 5000,
+ "beam": 128,
+ "gen_seconds": 30,
+ "gen_ms_per_session": 5.9,
+ "gen_alone": {
+  "@20": {
+   "clicks": {
+    "recall": 0.2779,
+    "sessions": 4929,
+    "se": 0.0064
+   },
+   "carts": {
+    "recall": 0.1528,
+    "sessions": 1235,
+    "se": 0.0102
+   },
+   "orders": {
+    "recall": 0.3083,
+    "sessions": 612,
+    "se": 0.0187
+   }
+  },
+  "@128": {
+   "clicks": {
+    "recall": 0.3887,
+    "sessions": 4929,
+    "se": 0.0069
+   },
+   "carts": {
+    "recall": 0.2135,
+    "sessions": 1235,
+    "se": 0.0117
+   },
+   "orders": {
+    "recall": 0.3981,
+    "sessions": 612,
+    "se": 0.0198
+   }
+  }
+ },
+ "@20 recent+covis+gen[q=0]+trending": {
+  "clicks": {
+   "recall": 0.3206,
+   "sessions": 4929,
+   "se": 0.0066
+  },
+  "carts": {
+   "recall": 0.2028,
+   "sessions": 1235,
+   "se": 0.0114
+  },
+  "orders": {
+   "recall": 0.4149,
+   "sessions": 612,
+   "se": 0.0199
+  }
+ },
+ "@20 recent+covis+gen[q=5]+trending": {
+  "clicks": {
+   "recall": 0.3193,
+   "sessions": 4929,
+   "se": 0.0066
+  },
+  "carts": {
+   "recall": 0.2028,
+   "sessions": 1235,
+   "se": 0.0114
+  },
+  "orders": {
+   "recall": 0.4149,
+   "sessions": 612,
+   "se": 0.0199
+  }
+ },
+ "@20 recent+covis+gen[q=10]+trending": {
+  "clicks": {
+   "recall": 0.3201,
+   "sessions": 4929,
+   "se": 0.0066
+  },
+  "carts": {
+   "recall": 0.2028,
+   "sessions": 1235,
+   "se": 0.0114
+  },
+  "orders": {
+   "recall": 0.4134,
+   "sessions": 612,
+   "se": 0.0199
+  }
+ },
+ "@200 recent+covis+gen[q=0]+trending": {
+  "clicks": {
+   "recall": 0.4557,
+   "sessions": 4929,
+   "se": 0.0071
+  },
+  "carts": {
+   "recall": 0.3047,
+   "sessions": 1235,
+   "se": 0.0131
+  },
+  "orders": {
+   "recall": 0.4923,
+   "sessions": 612,
+   "se": 0.0202
+  }
+ },
+ "@200 recent+covis+gen[q=50]+trending": {
+  "clicks": {
+   "recall": 0.4687,
+   "sessions": 4929,
+   "se": 0.0071
+  },
+  "carts": {
+   "recall": 0.3103,
+   "sessions": 1235,
+   "se": 0.0132
+  },
+  "orders": {
+   "recall": 0.4967,
+   "sessions": 612,
+   "se": 0.0202
+  }
+ },
+ "@200 recent+covis+gen[q=100]+trending": {
+  "clicks": {
+   "recall": 0.4705,
+   "sessions": 4929,
+   "se": 0.0071
+  },
+  "carts": {
+   "recall": 0.3072,
+   "sessions": 1235,
+   "se": 0.0131
+  },
+  "orders": {
+   "recall": 0.4996,
+   "sessions": 612,
+   "se": 0.0202
+  }
+ }
+}

@@ -417,3 +417,42 @@ Reference read: vllm-gr (README "BeamAttn and KV cache reuse", design/module/bea
 - Inside a request (your choice: build it): shared prefix as in vllm-gr. The offline evaluator copies the whole history cache once per beam (~2 MB per session at 256 tokens and 4 layers, x128 beams = ~256 MB copied per request, likely a large part of its 153 ms per session). The service keeps one prefix cache per request and a suffix of at most 3 tokens (type, a, b) per beam, reordered by parent index.
 - Dynamic batching (your answer, completed): close a batch when the wait reaches X ms or N requests arrive, whichever first. Sessions have different cache lengths: pad to the longest in the batch and mask the padding in attention (PagedAttention is out of scope on the Mac).
 - Time estimate (not measured): 7-9 h of build + discussion; core + shared prefix on 12/7, batching, gRPC, gateway, measurements and the A/B doc on 12/8. If 12/9 runs late, dynamic batching is first in the cut order.
+
+### Q17 results (2026-12-07, eval/results/gen_step*.json)
+
+Training: 36,700 steps (one epoch of the 20% sample) in 1.29 h on MPS, 0.126 s / step, loss 6.70 -> 1.82.
+
+Recall vs step (first 5,000 evaluation sessions; generative channel alone, @20, clicks / carts / orders; se ~0.007 / 0.010 / 0.02):
+
+| step | clicks | carts | orders |
+|---|---|---|---|
+| 4,000 | 0.241 | 0.138 | 0.235 |
+| 12,000 | 0.278 | 0.153 | 0.308 |
+| 24,000 | 0.309 | 0.158 | 0.409 |
+| 36,700 | 0.316 | 0.162 | 0.425 |
+
+Still rising, but the last 12,700 steps added under 1 point on clicks: more data or a bigger model is worth trying later, not needed for the project.
+
+All 100,000 evaluation sessions, final checkpoint (clicks / carts / orders):
+
+| | @20 | @200 |
+|---|---|---|
+| generative alone (@128 for the second column) | 0.351 / 0.249 / 0.519 | 0.464 / 0.349 / 0.582 |
+| co-visitation alone (Q10, best @20 variant) | 0.186 / 0.129 / 0.165 | |
+| recent + covis + trending (today's merge, q = 0) | 0.378 / 0.296 / 0.519 | 0.467 / 0.388 / 0.587 |
+| q = 10 at @20, q = 100 at @200 | 0.368 / 0.293 / 0.518 | **0.507 / 0.412 / 0.623** |
+
+- Alone, the generative channel is close to the whole three-channel merge (orders equal, clicks -2.7 points) and far above co-visitation alone.
+- At @20 it adds nothing: giving it slots lowers clicks (0.378 -> 0.368 at q = 10). Its top items are mostly the session's own recent items, which the merge already has from the recent channel, so its slots displace co-visitation items.
+- At @200, the candidate set the ranker reads, it adds +4.0 / +2.4 / +3.6 points (se 0.0016 / 0.0038 / 0.0055). Conclusion: the generative model is worth it as a breadth channel feeding the ranker, not as a top-20 channel. Quotas were picked on the evaluation set itself (noted in Q17).
+- Evaluation speed: 4.46 ms per session (100k in 446 s) with the serving engine's shared-prefix decoder, batch 16; the offline copying decoder needed 153 ms (while sharing the GPU with training, batch 8).
+
+### Q18 measurements (2026-12-07, serving/genrec/bench.py, eval/results/gen_serving_bench.json)
+
+Replay: 3,000 week-4 requests (every event of 570 sampled sessions, real time order; history p50 35 events), beam 128, MPS, nothing else on the GPU.
+
+- Prefill saved: the per-session cache prefilled 81.4% fewer tokens than a cache-less server (2,350 hits, 611 misses, 39 block jumps; 529 entries expired by the 30-minute TTL, none evicted by LRU).
+- Latency, one request at a time: p50 / p99 14.3 / 23.6 ms with the cache, 14.0 / 21.3 ms without it. **The cache saves tokens but not latency here**: prefill is ~1.5 ms of the ~14 ms; decoding (3 types x 3 steps x 128 beams) is the rest. With a 3.4M-parameter model and histories capped at 252 tokens, prefill is cheap; the saving would matter with a larger model or longer histories (to show in the vllm-gr experiment, 12/12-12/13).
+- Decoding, shared prefix vs prefix copied per beam: p50 13.1 vs 45.8 ms, p99 15.4 vs 72.5 ms (3.5x / 4.7x).
+- Throughput (all 3,000 requests submitted at once, max_wait 2 ms): max_batch 1 / 4 / 16 / 32 -> 68 / 147 / 206 / 208 requests/s; batching gives 3x and saturates by 16. The wait times in this saturation test are queueing, not a latency figure; latency under a paced load is measured through the gateway on 12/8.
+- Timeout budget (to decide on 12/8): the generative call alone is ~24 ms p99 at batch 1, above the gateway's 10 ms Redis budget, so it needs its own budget or an asynchronous / precomputed path.

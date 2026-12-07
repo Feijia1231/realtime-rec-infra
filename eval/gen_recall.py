@@ -103,19 +103,20 @@ def decode(model: GenRec, trie: Trie, hist: torch.Tensor, beam: int) -> dict[str
 
 
 def generate(model: GenRec, trie: Trie, eval_df: pl.DataFrame, beam: int, batch: int, device: str) -> dict:
+    """Candidates per type. Decodes with the serving engine's shared-prefix beam search
+    (tests check it returns the same items as `decode` above, without copying the prefix
+    per beam); sessions of different lengths share a batch, padded and masked."""
+    from serving.genrec.engine import beam_decode_batch, pad_prefixes
     hists = [history_tokens(a, t, trie.codes) for a, t in zip(eval_df["history_aids"], eval_df["history_types"])]
     cands = {t: [[] for _ in hists] for t in TYPES}
-    by_len: dict[int, list[int]] = {}
-    for i, h in enumerate(hists):
-        if h:  # no coded history: nothing to condition on, no candidates
-            by_len.setdefault(len(h), []).append(i)
-    for length, idx in sorted(by_len.items()):
-        for s in range(0, len(idx), batch):
-            part = idx[s:s + batch]
-            res = decode(model, trie, torch.tensor([hists[i] for i in part], device=device), beam)
+    live = sorted((i for i, h in enumerate(hists) if h), key=lambda i: len(hists[i]))  # similar lengths together: less padding
+    for s in range(0, len(live), batch):
+        part = live[s:s + batch]
+        kvs = [model(torch.tensor([hists[i]], device=device))[1] for i in part]
+        prefix, plen = pad_prefixes(kvs)
+        for i, res in zip(part, beam_decode_batch(model, trie, prefix, plen, beam)):
             for t in TYPES:
-                for i, c in zip(part, res[t]):
-                    cands[t][i] = [int(x) for x in c]
+                cands[t][i] = res[t][0]
     return cands
 
 
