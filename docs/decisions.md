@@ -68,3 +68,9 @@ idempotent instead of trying to get exactly-once from Redis. See design-question
 - Decision: 3 codes x 256 per item from weeks 1-3 co-visitation: a = k-means over spectral item vectors (code 255 reserved for items without neighbours), b = k-means inside each a, c = popularity rank inside (a, b). Collisions only in (a, b) groups over 256 items.
 - Why: the first version (shared residual codebooks, collisions allowed and resolved by popularity) left 71-76% of week-4 targets impossible to generate; this one leaves 0.01-0.03% (plus 0.9-1.6% new items with no code).
 - Cost: codes below the first level have no shared meaning across parents; c is memorised, not learned from similarity.
+
+## 2026-12-07: no Ray for the generative model (Beijing time)
+
+- Decision: train the generative recommender with plain PyTorch on this Mac (MPS); Ray Train is dropped from the plan and from the never-cut list.
+- Why (your call): one machine, one process; Ray Train's value is spreading training over workers / GPUs and restarting failed workers, none of which happens here. It would add a dependency and setup time on a day that is already short.
+- Cost: no distributed-training example in the project; "how would this scale to many GPUs" stays a verbal answer (data parallel, DDP).

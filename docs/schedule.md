@@ -16,7 +16,7 @@ Daily throughout: LeetCode, applications.
 | 12/6 | Evaluation set (100k week-4 sessions, random cut) + baseline recall; co-visitation channel (weeks 1-3) and its marginal gain | done (Q10) |
 | 12/6 | Point-in-time backfill (Q13); LightGBM LambdaRank rankers (Q14); retrieval vs ranking evaluated separately; ablation of more data / type features | done |
 | 12/6 | **Milestone 2** (part 1): online/offline consistency check (gateway features vs backfill code on the same sessions and times), release gate + rollback (model and config versioned together). Then LeetCode and resume | done (Q15): 0 mismatches after fixing the trending tie order; bad model blocked; rollback works |
-| **12/7** | **Generative recommender, training**: design (history representation so the KV cache can be reused; semantic ids), semantic ids from co-visitation clusters, small decoder-only model on the Mac (Ray Train, time 100 steps first), offline recall as a 4th retrieval channel and its marginal gain; end-to-end check: the generative model's own top 20 vs the cascade on the same evaluation set | |
+| **12/7** | **Generative recommender, training**: design (history representation so the KV cache can be reused; semantic ids), semantic ids from co-visitation clusters, small decoder-only model on the Mac (plain PyTorch on MPS, Ray dropped 12/7; time 10 steps first), offline recall as a 4th retrieval channel and its marginal gain; end-to-end check: the generative model's own top 20 vs the cascade on the same evaluation set | |
 | **12/8** | **Generative recommender, serving**: per-session KV cache with incremental decoding, dynamic batching, gateway integration with timeout and fallback; measure prefill saved, latency, throughput on replayed session traffic. A/B experiment design doc (design only) | |
 | **12/9** | **Ship a feature end to end** (decided 12/7, replaces DPO): co-visitation into the gateway (table exported for Go, same scoring as eval, per-channel quotas chosen on the eval set, consistency check extended to it); CI with GitHub Actions (Python + Go tests, Docker image build, Trivy image scan as a gate); deploy gateway + Redis to a local Kubernetes cluster (kind) with readiness/liveness probes, resource limits, rolling updates; percentage rollout behind a flag keyed by session hash (1% -> 10% -> 50% -> 100%), Prometheus metrics per arm, automatic rollback when latency or degradation regresses; measure, with a deliberately bad version, the time from deploy to automatic rollback and the share of requests it reached | |
 | 12/10 | Exam: no project work | |
@@ -30,7 +30,7 @@ INT8 -> ONNX -> dynamic batching -> small items -> eval metrics -> manual rollba
 
 ## Never cut
 
-Dedup, checkpoint recovery, fallbacks, failure drill, consistency check, eval gate, Ray training, generative model in the gateway.
+Dedup, checkpoint recovery, fallbacks, failure drill, consistency check, eval gate, generative model in the gateway.
 
 ## Course sections (Wang Shusen, recommender systems), watched just before they're needed
 
