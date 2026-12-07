@@ -557,7 +557,7 @@ What it says:
 - Before this, the ranker added +0.8 points over the merge order on clicks (Q14); the generative channel adds +1.0 on top of the ranker. Total over the merge order: +1.8 / +1.7 / +3.3 points.
 - Not measured: q other than 100, the carts / orders own lists, serving cost of running generation per request in the gateway (offline 2.8 ms/session in batches of 16; online p99 ~24 ms per request at beam 128, Q18).
 
-## Q21. Serving the generative channel online within the gateway budget (status: decided 2026-12-07 Beijing time; measurements pending)
+## Q21. Serving the generative channel online within the gateway budget (status: measured 2026-12-07 Beijing time; stale-list rule and beam open)
 
 Constraint: the gateway has 10 ms per request; generation at beam 128 is ~24 ms p99 per request (Q18, decode-bound).
 
@@ -577,3 +577,49 @@ Constraint: the gateway has 10 ms per request; generation at beam 128 is ~24 ms 
   - Your answer: skip events at peak. Refinement: skip by coalescing per session: of a backlog, only each session's newest event is generated; older ones would be overwritten anyway, so nothing is lost beyond "one step old".
   - If coalescing is not enough, your answer: shrink the beam first (before adding machines).
   - Correction: the beam bounds the quota: q = 100 needs beam >= 100, and gen_rank is a rank inside the beam. A smaller beam means a smaller q and a different gen_rank range, so the ranker has to be retrained at that beam. Decide by measurement: throughput and arm-B recall at beam 32 / 64 / 128; pick the largest beam whose throughput covers the coalesced peak with headroom.
+
+### Q21 results (measured 2026-12-07, this Mac, MPS; scripts `tools/q21_offline.sh`, `tools/q21_online.sh`)
+
+Ranked recall@20 on the week-4 eval set, each arm vs arm B (beam 128, q = 100, fresh list); paired z (Q20 method):
+
+| arm | clicks | carts | orders | vs B (z) |
+|---|---|---|---|---|
+| baseline (no gen) | 0.3857 | 0.3033 | 0.5300 | |
+| B: beam 128, q = 100, fresh | 0.3956 | 0.3133 | 0.5513 | |
+| B, list one step stale (ranker unchanged) | 0.3833 | 0.3059 | 0.5471 | -0.0123 (-26.5) / -0.0074 (-11.1) / -0.0042 (-4.1) |
+| beam 64, q = 64 (ranker retrained) | 0.3950 | 0.3128 | 0.5479 | -0.0006 (-2.1) / -0.0005 (-1.0) / -0.0034 (-4.1) |
+| beam 32, q = 32 (ranker retrained) | 0.3943 | 0.3115 | 0.5415 | -0.0013 (-3.8) / -0.0018 (-2.8) / -0.0099 (-8.3) |
+
+- The stale list is worse than no list for clicks: 0.3833 vs baseline 0.3857. The ranker was trained with fresh lists, where gen_rank 1 is very often the next click; a list that misses the last event points at the wrong items and the ranker still trusts it. "Use the one-step-old list" (your answer above) does not hold as-is: open question below.
+- Beam 32 still beats the baseline: +0.0086 (z 15.7) / +0.0082 (9.5) / +0.0115 (8.3).
+
+Throughput, offline bench (dynamic batcher, all requests at once, 3,000 replayed requests, req/s):
+
+| beam | batch 1 | batch 4 | batch 16 | batch 32 |
+|---|---|---|---|---|
+| 128 | 68.4 | 153.1 | 207.3 | 211.6 |
+| 64 | 71.6 | 199.8 | 308.3 | 330.6 |
+| 32 | 71.8 | 217.8 | 396.7 | 449.8 |
+
+Online: consumer (batch 16) + `tools/freshness.py --key-prefix gen:`, own topic per run, Redis db 6. Freshness = event sent until `gen:{session}` has its seq.
+
+| beam | 90/s: p50 / p90 / p99 / max (ms), lost | 900/s target: what happened |
+|---|---|---|
+| 128 | 160 / 213 / 254 / 323, 0 lost | consumer ~418 events/s, lag grows (~95-110 s by the end); 89 of 108 probes not visible within 60 s |
+| 64 | 166 / 226 / 259 / 265, 0 lost | ~490 events/s, lag grows (~81-92 s); 70 of 108 not visible within 60 s |
+| 32 | 167 / 203 / 220 / 223, 0 lost | ~485 events/s, lag grows (~78-90 s); 69 of 108 not visible within 60 s |
+
+- At 900/s the sender itself only reached 646 events/s (it shares the Mac with the consumer); no beam kept up even with that.
+- Coalescing removed only 17-18% of the work at peak (one poll = 2,000 events covers ~3-4 s; few sessions have 2 events in it). At 90/s it removes ~1%.
+- Online, beam 64 and 32 run at the same rate (~490 vs ~485 events/s) though offline beam 32 is 1.3x faster: at those beams the bottleneck is no longer decoding. Likely candidates (not measured separately): cache misses (~30% of generations are full prefills, the 200k-session KV cache is cold in a 5-minute test), per-session Python work, Redis round trips.
+- "Lost" in the 900/s runs means "not visible within the 60 s probe timeout", not dropped: the consumer commits after writing, so nothing is skipped; it is just behind.
+
+Restart drill (beam 128, 90/s, `kill -9` at ~60 s, restarted 5 s later): 0 lost; freshness p50 214 ms, p90 37.5 s, p99 50.5 s, max 51.7 s.
+- The new process loaded its model at once but got no partitions for ~35 s (7 stats intervals at 0 events/s): Kafka waits for the killed member's session timeout (default 45 s) before reassigning. Then it caught up at ~530 events/s, coalescing 26-31%, and was back to p50 ~170 ms within ~15 s.
+- History came back from Redis: 1,762 sessions loaded from `genhist:*` by the end, 0 cache jumps; the KV cache restarts cold (misses), which is expected.
+
+Open (to discuss):
+1. Stale list: fall back to the baseline when the list is behind the session (the gateway needs the session's newest seq to tell), or train the ranker on stale lists so it learns how far to trust them, or both?
+2. Beam: by the rule above ("largest beam whose throughput covers the peak with headroom") none covers 900/s on one Mac. Proposed: beam 64 (online as fast as 32, costs -0.0006 / -0.0005 / -0.0034 vs 128) and handle the peak by more consumers (8 partitions allow 8). Not decided.
+3. Restart gap: static group membership (`group.instance.id`) lets a restarted consumer take its partitions back at once; or a shorter session timeout. Not measured.
+

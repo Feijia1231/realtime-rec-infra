@@ -1,0 +1,61 @@
+{
+ "ckpt": "data/models/gen/step_036700.pt",
+ "device": "mps",
+ "beam": 128,
+ "requests": 3000,
+ "sessions": 570,
+ "history_events_p50_p99": [
+  35,
+  356
+ ],
+ "throughput": [
+  {
+   "max_batch": 1,
+   "max_wait_ms": 2.0,
+   "requests": 3000,
+   "req_per_s": 68.4,
+   "mean_batch": 1.0,
+   "waited_ms": {
+    "n": 3000,
+    "p50": 21933.17,
+    "p99": 43377.07
+   }
+  },
+  {
+   "max_batch": 4,
+   "max_wait_ms": 2.0,
+   "requests": 3000,
+   "req_per_s": 153.1,
+   "mean_batch": 4.0,
+   "waited_ms": {
+    "n": 3000,
+    "p50": 9785.27,
+    "p99": 19396.48
+   }
+  },
+  {
+   "max_batch": 16,
+   "max_wait_ms": 2.0,
+   "requests": 3000,
+   "req_per_s": 207.3,
+   "mean_batch": 15.96,
+   "waited_ms": {
+    "n": 3000,
+    "p50": 7180.76,
+    "p99": 14329.05
+   }
+  },
+  {
+   "max_batch": 32,
+   "max_wait_ms": 2.0,
+   "requests": 3000,
+   "req_per_s": 211.6,
+   "mean_batch": 31.91,
+   "waited_ms": {
+    "n": 3000,
+    "p50": 7123.23,
+    "p99": 14017.26
+   }
+  }
+ ]
+}

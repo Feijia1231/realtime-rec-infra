@@ -1,0 +1,118 @@
+{
+ "stale_vs_B": {
+  "clicks": {
+   "A": 0.3956,
+   "B": 0.3833,
+   "diff": -0.0123,
+   "se_paired": 0.0005,
+   "z": -26.5,
+   "sessions": 98044,
+   "sessions_changed": 2089
+  },
+  "carts": {
+   "A": 0.3133,
+   "B": 0.3059,
+   "diff": -0.0074,
+   "se_paired": 0.0007,
+   "z": -11.07,
+   "sessions": 17197,
+   "sessions_changed": 559
+  },
+  "orders": {
+   "A": 0.5513,
+   "B": 0.5471,
+   "diff": -0.0042,
+   "se_paired": 0.001,
+   "z": -4.05,
+   "sessions": 7747,
+   "sessions_changed": 236
+  }
+ },
+ "beam64_vs_B": {
+  "clicks": {
+   "A": 0.3956,
+   "B": 0.395,
+   "diff": -0.0006,
+   "se_paired": 0.0003,
+   "z": -2.11,
+   "sessions": 98044,
+   "sessions_changed": 727
+  },
+  "carts": {
+   "A": 0.3133,
+   "B": 0.3128,
+   "diff": -0.0005,
+   "se_paired": 0.0005,
+   "z": -0.95,
+   "sessions": 17197,
+   "sessions_changed": 339
+  },
+  "orders": {
+   "A": 0.5513,
+   "B": 0.5479,
+   "diff": -0.0034,
+   "se_paired": 0.0008,
+   "z": -4.09,
+   "sessions": 7747,
+   "sessions_changed": 166
+  }
+ },
+ "beam32_vs_B": {
+  "clicks": {
+   "A": 0.3956,
+   "B": 0.3943,
+   "diff": -0.0013,
+   "se_paired": 0.0003,
+   "z": -3.78,
+   "sessions": 98044,
+   "sessions_changed": 1131
+  },
+  "carts": {
+   "A": 0.3133,
+   "B": 0.3115,
+   "diff": -0.0018,
+   "se_paired": 0.0006,
+   "z": -2.78,
+   "sessions": 17197,
+   "sessions_changed": 528
+  },
+  "orders": {
+   "A": 0.5513,
+   "B": 0.5415,
+   "diff": -0.0099,
+   "se_paired": 0.0012,
+   "z": -8.33,
+   "sessions": 7747,
+   "sessions_changed": 292
+  }
+ },
+ "beam32_vs_base": {
+  "clicks": {
+   "A": 0.3857,
+   "B": 0.3943,
+   "diff": 0.0086,
+   "se_paired": 0.0005,
+   "z": 15.68,
+   "sessions": 98044,
+   "sessions_changed": 2890
+  },
+  "carts": {
+   "A": 0.3033,
+   "B": 0.3115,
+   "diff": 0.0082,
+   "se_paired": 0.0009,
+   "z": 9.45,
+   "sessions": 17197,
+   "sessions_changed": 905
+  },
+  "orders": {
+   "A": 0.53,
+   "B": 0.5415,
+   "diff": 0.0115,
+   "se_paired": 0.0014,
+   "z": 8.25,
+   "sessions": 7747,
+   "sessions_changed": 348
+  }
+ }
+}

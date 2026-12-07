@@ -1,0 +1,16 @@
+{
+ "topic": "gen90b32",
+ "key_prefix": "gen:",
+ "rate_target": 90.0,
+ "rate_actual_send": 90.0,
+ "events_sent": 13500,
+ "probes": 108,
+ "lost": 0,
+ "poll_ms": 10,
+ "freshness_ms": {
+  "p50": 167.0,
+  "p90": 203.0,
+  "p99": 220.0,
+  "max": 223.0
+ }
+}

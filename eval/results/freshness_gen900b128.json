@@ -1,0 +1,16 @@
+{
+ "topic": "gen900b128",
+ "key_prefix": "gen:",
+ "rate_target": 900.0,
+ "rate_actual_send": 646.2,
+ "events_sent": 135000,
+ "probes": 19,
+ "lost": 89,
+ "poll_ms": 10,
+ "freshness_ms": {
+  "p50": 47762.0,
+  "p90": 56619.0,
+  "p99": 58606.0,
+  "max": 58804.0
+ }
+}
