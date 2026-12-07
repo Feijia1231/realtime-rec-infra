@@ -528,7 +528,7 @@ Run: `tools/e2e_gen.sh` (waits for training, then backfills, three rankers, pair
 
 Results (`tools/e2e_gen.sh`, 2026-12-07 ~20:00-20:35 Beijing time; `eval/results/e2e_gen.json`, `ranker_{base,genA,genB}.json`):
 
-Weeks 1-2 model: 26,239 steps, 0.91 h, loss 6.79 -> 1.88 (weeks 1-3 model: 1.82). Sanity on 5,000 week-4 sessions (not used on week 4): gen alone @20 clicks 0.287 (weeks 1-3 model 0.316 at the same checkpoint stage; two weeks further from week 4).
+Weeks 1-2 model: 26,239 steps, 0.91 h, loss 6.79 -> 1.88 (weeks 1-3 model: 1.82). Sanity on 5,000 week-4 sessions (not used on week 4): gen alone @20 clicks 0.287 (weeks 1-3 final model on the same 5,000: 0.316; this one is two weeks further from week 4 and saw less data).
 Backfill: train 500,000 sessions -> 223,924 kept (baseline 208,601; the generative candidates bring answers into more sessions), 4,745,943 rows, generation 2.74 ms/session (23 min); eval 100,000 sessions, 19,998,514 rows, generation 2.80 ms/session (4.7 min).
 
 Recall@20 on the week-4 evaluation set after ranking (all 100k sessions; clicks 98,044, carts 17,197, orders 7,747 sessions):
