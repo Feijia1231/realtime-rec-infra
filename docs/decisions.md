@@ -56,3 +56,9 @@ idempotent instead of trying to get exactly-once from Redis. See design-question
 - Why: the job target is search/ads/rec plus LLMs, and the compressed schedule freed ~6 days (end moved from 12/16). OTTO has no item text, so LLM-reads-the-description approaches are impossible; generative recommendation on ids is the LLM method that fits the data. It also connects to the vllm-gr work (serving the same kind of model).
 - Alternatives: A only (model, no serving work), B only (serving work on the old reranker), LLM text reranking (no text in OTTO).
 - Open (Q12): item vocabulary (top-N ids vs semantic ids), where to train (Mac vs ICE H100).
+
+## 2026-12-07: ship a feature end to end instead of DPO (Beijing time)
+
+- Decision: 12/9 takes the co-visitation channel from offline result to production-style rollout: gateway integration, CI (GitHub Actions: tests, Docker image), deployment on a local Kubernetes cluster (kind) with probes, resource limits and rolling updates, a percentage rollout keyed by session hash with per-arm metrics, and automatic rollback. DPO alignment (pending since 12/6) is dropped.
+- Why: resume feedback asked for more deployment / system / backend / MLOps evidence, e.g. how a feature is shipped and hosted. The 12/6 market snapshot agrees: Kubernetes appears in 31% of non-senior infra postings (50% for ML/AI infra) and CI/CD in 22%, and neither was on the resume. DPO would add modeling depth, which matters less for the target roles.
+- Cost: no preference-alignment experiment; the end-to-end generative-vs-cascade check on 12/7 stays.
