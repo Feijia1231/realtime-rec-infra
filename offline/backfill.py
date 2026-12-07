@@ -11,7 +11,16 @@ from `item_counts()` (offline/item_hourly.py), retrieval as in eval/recall.py.
 
     python offline/backfill.py --split train
     python offline/backfill.py --split eval
-Output: data/backfill/{split}.parquet, one row per (session, candidate).
+Output: data/backfill/{split}{tag}.parquet, one row per (session, candidate).
+
+Generative channel (Q20), optional: --gen-ckpt and --gen-sid add the generative model's
+click list (beam 128) to retrieval with a quota q:
+    recent + covis[:200-q] + gen[:q] + trending, unique, first 200
+and a feature gen_rank = the candidate's rank in that beam (0 = best), null when not in it.
+The train split must use the weeks 1-2 model and semantic ids (no week-3 information in
+features of week-3 samples), the eval split the weeks 1-3 ones.
+    python offline/backfill.py --split train --gen-ckpt data/models/gen_w12/step_XXXXXX.pt \
+        --gen-sid data/semantic_ids_w12/sid.parquet --tag _gen
 """
 
 from __future__ import annotations
@@ -87,8 +96,27 @@ def trending_lists(item_hourly: pl.LazyFrame, windows: set[int]) -> dict[int, li
     return dict(zip(top["win_end"], top["aid"]))
 
 
+def gen_click_lists(sessions: list[dict], ckpt: str, sid_path: str, beam: int, batch: int) -> list[list[int]]:
+    """The generative model's click candidates (best first) for each session's history."""
+    import torch
+
+    from eval.gen_recall import Trie, generate
+    from training.gen_model import GenRec
+    device = "mps" if torch.backends.mps.is_available() else "cpu"
+    ck = torch.load(ckpt, map_location="cpu")
+    model = GenRec(ck["args"]["d"], ck["args"]["layers"])
+    model.load_state_dict(ck["model"])
+    model.to(device).eval()
+    trie = Trie(sid_path, device)
+    hist = pl.DataFrame({"history_aids": [s["events"][1][:s["k"]] for s in sessions],
+                         "history_types": [s["events"][3][:s["k"]] for s in sessions]},
+                        schema={"history_aids": pl.List(pl.Int64), "history_types": pl.List(pl.Int64)})
+    return generate(model, trie, hist, beam, batch, device, names=("clicks",))["clicks"]
+
+
 def session_rows(s: dict, neighbours: dict, trending: dict[int, list[int]],
-                 sample: bool, rng: np.random.Generator) -> dict[str, list] | None:
+                 sample: bool, rng: np.random.Generator,
+                 gen: list[int] | None = None, quota: int = 0) -> dict[str, list] | None:
     seq, aid, ts, typ = s["events"]
     k = s["k"]
     hist_aid, hist_ts = aid[:k], ts[:k]
@@ -103,7 +131,10 @@ def session_rows(s: dict, neighbours: dict, trending: dict[int, list[int]],
     covis = [b for b, _ in sorted(acc.items(), key=lambda x: (-x[1], x[0]))[:N_CANDIDATES]]
     win = now // HOUR_MS * HOUR_MS  # last closed hour, as lastClosedWindowEnd in the gateway
     trend = trending.get(win, [])
-    cands = merge_channels([recent, covis, trend], N_CANDIDATES)
+    if gen is None:
+        cands = merge_channels([recent, covis, trend], N_CANDIDATES)
+    else:  # Q20: the generative channel takes `quota` slots from co-visitation
+        cands = merge_channels([recent, covis[:N_CANDIDATES - quota], gen[:quota], trend], N_CANDIDATES)
 
     y_click = [int(c == s["next_click"]) for c in cands]
     y_cart = [int(c in s["carts"]) for c in cands]
@@ -142,6 +173,9 @@ def session_rows(s: dict, neighbours: dict, trending: dict[int, list[int]],
     cols = ("aid", "in_recent", "recent_rank", "views", "secs_since_view", "n_clicked", "n_carted", "n_ordered",
             "secs_since_buy", "covis_score", "covis_hits",
             "src_recent", "src_covis", "src_trending", "trend_rank", "y_click", "y_cart", "y_order")
+    if gen is not None:
+        cols = cols + ("gen_rank",)
+        gen_rank = {a: i for i, a in enumerate(gen)}  # whole beam, whichever channel brought the candidate
     for c in cols:
         rows[c] = []
     for i in keep:
@@ -165,7 +199,15 @@ def session_rows(s: dict, neighbours: dict, trending: dict[int, list[int]],
         rows["y_click"].append(y_click[i])
         rows["y_cart"].append(y_cart[i])
         rows["y_order"].append(y_order[i])
+        if gen is not None:
+            rows["gen_rank"].append(gen_rank.get(c))  # None: not in the beam -> null (LightGBM: missing)
     return rows
+
+
+def as_frame(chunk: dict[str, list]) -> pl.DataFrame:
+    df = pl.DataFrame(chunk)
+    # a chunk where no candidate is in the beam would infer a Null column; fix the type
+    return df.with_columns(pl.col("gen_rank").cast(pl.Int32)) if "gen_rank" in df.columns else df
 
 
 def main() -> None:
@@ -173,6 +215,13 @@ def main() -> None:
     ap.add_argument("--split", choices=("train", "eval"), required=True)
     ap.add_argument("--sessions", type=int, default=500_000, help="training sessions (train split)")
     ap.add_argument("--seed", type=int, default=7)
+    ap.add_argument("--gen-ckpt", default="", help="generative model; empty = no generative channel")
+    ap.add_argument("--gen-sid", default="data/semantic_ids/sid.parquet")
+    ap.add_argument("--gen-quota", type=int, default=100)
+    ap.add_argument("--gen-beam", type=int, default=128)
+    ap.add_argument("--gen-batch", type=int, default=16)
+    ap.add_argument("--limit", type=int, default=0, help="first N sessions only (smoke tests)")
+    ap.add_argument("--tag", default="", help="output data/backfill/{split}{tag}.parquet")
     args = ap.parse_args()
     events_path = "data/parquet/train_events.parquet"
     rng = np.random.default_rng(args.seed)
@@ -184,7 +233,16 @@ def main() -> None:
     else:
         sessions = eval_sessions(events_path, "data/eval/week4_eval.parquet")
         covis_path, sample = "data/covis/covis_top20.parquet", False
+    if args.limit:
+        sessions = sessions[:args.limit]
     print(f"{len(sessions):,} sessions loaded, {time.perf_counter() - t0:.0f}s", flush=True)
+    gens: list | None = None
+    if args.gen_ckpt:
+        t1 = time.perf_counter()
+        gens = gen_click_lists(sessions, args.gen_ckpt, args.gen_sid, args.gen_beam, args.gen_batch)
+        print(f"generative click lists for {len(gens):,} sessions ({args.gen_ckpt}, {args.gen_sid}): "
+              f"{time.perf_counter() - t1:.0f}s, {1000 * (time.perf_counter() - t1) / max(1, len(gens)):.2f} ms/session",
+              flush=True)
 
     need = {a for s in sessions for a in s["events"][1][:s["k"]][-sf.LAST_N:]}
     neighbours = load_neighbours(covis_path, "n", need)
@@ -197,18 +255,19 @@ def main() -> None:
     frames, dropped = [], 0
     chunk: dict[str, list] = {}
     for i, s in enumerate(sessions, 1):
-        r = session_rows(s, neighbours, trending, sample, rng)
+        r = session_rows(s, neighbours, trending, sample, rng,
+                         None if gens is None else gens[i - 1], args.gen_quota)
         if r is None:
             dropped += 1
             continue
         for c, v in r.items():
             chunk.setdefault(c, []).extend(v)
         if i % 5000 == 0 or i == len(sessions):
-            frames.append(pl.DataFrame(chunk))
+            frames.append(as_frame(chunk))
             chunk = {}
             print(f"  {i:,} sessions, {time.perf_counter() - t0:.0f}s", flush=True)
     if chunk:
-        frames.append(pl.DataFrame(chunk))
+        frames.append(as_frame(chunk))
     df = pl.concat(frames)
 
     # item counts of the last closed hour, from the streaming job's item_counts()
@@ -219,7 +278,7 @@ def main() -> None:
           .with_columns((pl.col("clicks_1h") + CART_WEIGHT * pl.col("carts_1h")
                          + ORDER_WEIGHT * pl.col("orders_1h")).alias("trend_score")))
 
-    out = Path(f"data/backfill/{args.split}.parquet")
+    out = Path(f"data/backfill/{args.split}{args.tag}.parquet")
     out.parent.mkdir(parents=True, exist_ok=True)
     df.write_parquet(out)
     kept = len(sessions) - dropped

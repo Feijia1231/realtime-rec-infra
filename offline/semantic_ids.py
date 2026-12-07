@@ -41,9 +41,9 @@ CODES = 256
 COLD_A = CODES - 1  # first-level code reserved for items without co-visitation neighbours
 
 
-def popularity(events_path: str) -> pl.DataFrame:
-    """Events per item in weeks 1-3."""
-    return (pl.scan_parquet(events_path).filter(pl.col("ts") < WEEK4_START_MS)
+def popularity(events_path: str, before_ms: int = WEEK4_START_MS) -> pl.DataFrame:
+    """Events per item before `before_ms` (default: weeks 1-3)."""
+    return (pl.scan_parquet(events_path).filter(pl.col("ts") < before_ms)
             .group_by("aid").agg(pl.len().alias("pop")).collect())
 
 
@@ -147,14 +147,16 @@ def main() -> None:
     ap.add_argument("--out", default="data/semantic_ids")
     ap.add_argument("--dim", type=int, default=64)
     ap.add_argument("--iters", type=int, default=15)
+    ap.add_argument("--before-ms", type=int, default=WEEK4_START_MS,
+                    help="events before this time only (Q20: week-3 start for the ranker's training side)")
     args = ap.parse_args()
     t0 = time.time()
 
-    pop = popularity(args.events).sort("aid")
+    pop = popularity(args.events, args.before_ms).sort("aid")
     aids = pop["aid"].to_numpy()
     m = covis_matrix(args.covis, aids)
     has_nb = np.diff(m.indptr) > 0
-    print(f"items in weeks 1-3: {len(aids):,}; with neighbours {has_nb.sum():,} "
+    print(f"items: {len(aids):,}; with neighbours {has_nb.sum():,} "
           f"({time.time() - t0:.0f}s)", flush=True)
 
     u, s = randomized_svd(m, args.dim)
@@ -187,7 +189,7 @@ def main() -> None:
             np.bincount(codes[has_nb, 0], minlength=CODES - 1), [50, 100])],
         "event_share_of_winners": round(float(sid.filter("winner")["pop"].sum() / sid["pop"].sum()), 4),
         "eval_unreachable": unreachable(sid, args.eval),
-        "dim": args.dim, "iters": args.iters, "seconds": round(time.time() - t0),
+        "dim": args.dim, "iters": args.iters, "before_ms": args.before_ms, "covis": args.covis, "seconds": round(time.time() - t0),
     }
     (out / "stats.json").write_text(json.dumps(stats, indent=1))
     print(json.dumps(stats, indent=1))

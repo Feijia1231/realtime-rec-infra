@@ -99,3 +99,16 @@ def test_batcher_closes_on_size_or_wait(tmp_path):
     assert b.batch_sizes == [4, 2]
     direct = GenEngine(model, trie, beam=8).recommend(3, codes[3:6], [0, 0, 0], now_ms=0)
     assert res[3]["candidates"]["clicks"][0] == direct["candidates"]["clicks"][0]
+
+
+def test_decoding_only_clicks_matches_the_clicks_of_all_types(tmp_path):
+    from serving.genrec.engine import beam_decode_batch, pad_prefixes
+    trie, model = random_trie(tmp_path), small_model()
+    codes = list(trie.codes)
+    kvs = [model(torch.tensor([history_tokens(h, [0, 1, 0][:len(h)], trie.codes)]))[1]
+           for h in (codes[:3], codes[7:8])]
+    prefix, plen = pad_prefixes(kvs)
+    every = beam_decode_batch(model, trie, prefix, plen, beam=16)
+    clicks = beam_decode_batch(model, trie, prefix, plen, beam=16, names=("clicks",))
+    for e, c in zip(every, clicks):
+        assert list(c) == ["clicks"] and c["clicks"][0] == e["clicks"][0]

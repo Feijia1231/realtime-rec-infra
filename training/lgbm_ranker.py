@@ -71,14 +71,15 @@ def main() -> None:
     ap.add_argument("--max-train-sessions", type=int, default=0, help="use a random N of the kept training sessions")
     ap.add_argument("--drop", default="", help="comma-separated features to leave out (ablation)")
     ap.add_argument("--tag", default="", help="suffix for the results file")
+    ap.add_argument("--data-tag", default="", help="read data/backfill/{train,eval}{data_tag}.parquet")
     args = ap.parse_args()
     t0 = time.perf_counter()
-    train = pl.read_parquet("data/backfill/train.parquet")
+    train = pl.read_parquet(f"data/backfill/train{args.data_tag}.parquet")
     if args.max_train_sessions:
         ids = train["session_id"].unique().sort().to_numpy()  # random subset: low ids are older, longer sessions
         keep = np.random.default_rng(7).choice(ids, size=min(args.max_train_sessions, len(ids)), replace=False)
         train = train.filter(pl.col("session_id").is_in(keep.tolist()))
-    ev = pl.read_parquet("data/backfill/eval.parquet")
+    ev = pl.read_parquet(f"data/backfill/eval{args.data_tag}.parquet")
     eval_set = pl.read_parquet("data/eval/week4_eval.parquet")
     order = eval_set["session_id"].to_list()
     dropped = {f for f in args.drop.split(",") if f}
@@ -89,6 +90,7 @@ def main() -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
     x_eval = ev.select(features).to_numpy()
     results, importance = {}, {}
+    tops: dict[str, list] = {"session_id": order}  # per-session top 20, for paired comparisons (Q20)
     base20 = recall(top_lists(ev, None, order, 20), eval_set, 20)
     ceiling = recall(top_lists(ev, None, order, 200), eval_set, 200)
     for name, label in TARGETS.items():
@@ -96,7 +98,8 @@ def main() -> None:
         model.save_model(str(out_dir / f"lgbm_{name}.txt"))
         t1 = time.perf_counter()
         scored = ev.with_columns(pl.Series("score", model.predict(x_eval, num_iteration=model.best_iteration)))
-        ranked20 = recall(top_lists(scored, "score", order, 20), eval_set, 20)
+        tops[name] = top_lists(scored, "score", order, 20)
+        ranked20 = recall(tops[name], eval_set, 20)
         r, b, c = ranked20[name]["recall"], base20[name]["recall"], ceiling[name]["recall"]
         results[name] = {"ceiling@200": c, "baseline@20": b, "ranked@20": r,
                          "baseline_ability": round(b / c, 4), "ranked_ability": round(r / c, 4),
@@ -110,6 +113,7 @@ def main() -> None:
 
     Path("eval/results").mkdir(parents=True, exist_ok=True)
     Path(f"eval/results/ranker{args.tag}.json").write_text(json.dumps({"results": results, "importance": importance}, indent=1))
+    pl.DataFrame(tops).write_parquet(f"eval/results/ranker{args.tag}_top20.parquet")
     for name, imp in importance.items():
         print(f"{name} top features (gain share): " + ", ".join(f"{f} {g:.2f}" for f, g in imp))
     print(f"total {time.perf_counter() - t0:.0f}s")

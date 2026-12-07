@@ -152,12 +152,13 @@ def pad_prefixes(kvs: list[list]) -> tuple[list, torch.Tensor]:
 
 @torch.no_grad()
 def beam_decode_batch(model: GenRec, trie: Trie, prefix: list, plen: torch.Tensor,
-                      beam: int = 128) -> list[dict[str, tuple[list[int], list[float]]]]:
+                      beam: int = 128, names: tuple[str, ...] = TYPES) -> list[dict[str, tuple[list[int], list[float]]]]:
     """Candidates per session and target type, best first, with log-probability scores.
-    Rows per session: the three types, each with its own beams, over the same prefix."""
-    s_, nt, dev = plen.shape[0], len(TYPES), plen.device
+    Rows per session: the requested types (default all three), each with its own beams, over the same prefix."""
+    s_, nt, dev = plen.shape[0], len(names), plen.device
+    tid = torch.tensor([TYPES.index(n) for n in names], device=dev)
     types = torch.arange(nt, device=dev)
-    lg, suf = _beam_step(model, (TYPE0 + types).expand(s_, nt), plen, prefix, plen, None)
+    lg, suf = _beam_step(model, (TYPE0 + tid).expand(s_, nt), plen, prefix, plen, None)
     lp = F.log_softmax(lg, -1)[..., A0:A0 + CODES].masked_fill(~trie.legal_a, -torch.inf)
     sa, a = lp.topk(min(beam, int(trie.legal_a.sum())), dim=-1)  # (S, 3, Ba)
     ba = a.shape[2]
@@ -180,7 +181,7 @@ def beam_decode_batch(model: GenRec, trie: Trie, prefix: list, plen: torch.Tenso
     out = []
     for j in range(s_):
         res = {}
-        for ti, name in enumerate(TYPES):
+        for ti, name in enumerate(names):
             ok = sc[j, ti] > -math.inf
             res[name] = ([int(x) for x in aid[j, ti][ok]], [float(x) for x in sc[j, ti][ok]])
         out.append(res)

@@ -505,3 +505,23 @@ Leakage rule from Q13: ranker training samples are cut in week 3 with features f
   - Your answer: q = 100 (best @200 recall offline, 0.467 -> 0.507 clicks; it removes 100 co-visitation slots).
   - Arms: baseline (today's ranker), A = gen candidates (q = 100) without the feature, B = candidates + gen rank feature.
   - Your answer: A vs baseline tests the candidates (did retrieval give the ranker more answers it can use); B vs A tests the ranker (does it use the signal).
+  - Correction: B vs A only tests "does the ranker use the signal" if the signal is equally good in training and evaluation; that is why the leakage question below matters.
+- Q: what counts as a real gain? Your answer: the paired standard error is smaller, because both arms are scored on the same sessions and their hits are correlated (most sessions hit or miss in both). Correct.
+  - How (`eval/compare_arms.py`): per-session difference d_i = hits_B - hits_A; diff = sum d / sum denom; se = sqrt(n var(d)) / sum denom. Rule: real if |diff| > 2 se_paired (z > 2).
+- Q (found while reading the code): semantic ids were built from weeks 1-3 co-visitation and popularity, but training samples are cut in week 3 with their answers in week 3. Week-3 "A then B" is then baked into the codes of A and B.
+  - Your choice: (a) rebuild the training side from weeks 1-2: semantic ids (`covis_top20_w12`, popularity before week 3), training rows, model.
+  - Your answer to "with (b), would week-4 results be biased high or low": high. Correction: low. Week 4 has no leak either way (week-1-3 codes contain nothing from week 4), so the week-4 number is honest; what goes wrong is the ranker: it learns on training samples where gen_rank looks too good, over-trusts it, and on week 4 (where it is weaker) ranks worse. (b) would make B look worse than it really is.
+  - Observed in the smoke test (3,000 training sessions, weeks 1-3 model on week-3 samples, i.e. option b): gen_rank took 0.53 of the click ranker's gain. Small sample, leaky on purpose; only a sign of how strongly the ranker grabs the feature.
+
+Decisions taken while you were out (you said "有什么决定的你先做"):
+- Decode the clicks type only in the backfill (`names=("clicks",)` in `beam_decode_batch` / `generate`): the other two lists are not used, and decoding is most of the cost. Test: the clicks list is identical to the one decoded with all three types.
+- No `src_gen` flag feature: arm A must have no generative signal at all; in B, gen_rank already says it.
+- Same 500k training sessions and cuts as the baseline (same seed); only the candidates and the negatives sampled from them change. Sessions whose answer is not among the candidates are still dropped, so A/B may keep more sessions than the baseline.
+- The baseline ranker is retrained (`--tag _base`) only to save per-session top-20 lists for the paired comparison.
+
+Weeks 1-2 artefacts (measured 2026-12-07):
+- `data/semantic_ids_w12`: 1,753,571 items, 11,769 without neighbours, 95 s. Week-4 targets without a code: clicks 2.48%, carts 3.03%, orders 1.99% (weeks 1-3 ids: 1.09 / 1.57 / 0.87%; not used on week 4).
+- `data/gen_w12`: same 20% session sample, 21,720,580 events, 1,679,332 rows (weeks 1-3: 2,348,828), one epoch = 26,239 steps.
+- Smoke test, eval backfill with the generative channel, first 2,000 sessions: click answer among the 200 candidates 0.496; 52% of candidates have a gen_rank; 13.5 ms/session generation while training shared the GPU.
+
+Run: `tools/e2e_gen.sh` (waits for training, then backfills, three rankers, paired comparisons -> `eval/results/e2e_gen.json`, log `data/e2e_gen.log`).

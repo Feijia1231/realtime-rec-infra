@@ -61,12 +61,14 @@ def main() -> None:
     ap.add_argument("--sid", default="data/semantic_ids/sid.parquet")
     ap.add_argument("--sample", type=float, default=0.05, help="share of sessions kept")
     ap.add_argument("--out", default="data/gen")
+    ap.add_argument("--before-ms", type=int, default=WEEK4_START_MS,
+                    help="events before this time only (Q20: week-3 start for the ranker's training side)")
     args = ap.parse_args()
     t0 = time.time()
 
     sid = pl.read_parquet(args.sid, columns=["aid", "a", "b", "c"])
     ev = (pl.scan_parquet(args.events)
-          .filter((pl.col("ts") < WEEK4_START_MS)
+          .filter((pl.col("ts") < args.before_ms)
                   & (pl.col("session_id").hash(seed=7) % 10_000 < int(args.sample * 10_000)))
           .join(sid.lazy(), on="aid", how="inner")
           .sort(["session_id", "ts", "seq"])
@@ -89,7 +91,7 @@ def main() -> None:
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     np.save(out / "train.npy", x)
-    stats = {"sample": args.sample, "sessions": int(len(bounds) - 1), "events": ev.height,
+    stats = {"sample": args.sample, "before_ms": args.before_ms, "sid": args.sid, "sessions": int(len(bounds) - 1), "events": ev.height,
              "rows": len(x), "real_tokens": int((x != PAD).sum()),
              "pad_share": round(float((x == PAD).mean()), 4), "seconds": round(time.time() - t0)}
     (out / "stats.json").write_text(json.dumps(stats, indent=1))

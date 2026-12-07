@@ -80,3 +80,9 @@ idempotent instead of trying to get exactly-once from Redis. See design-question
 - Decision (your call): the `sessions` query runs on a 1 s trigger (`--sessions-trigger`, default "1 second"); `items` and the Parquet `log` stay on 5 s (`--trigger`).
 - Why: measured (Q19b) freshness p99 1.98 s at 90/s and 1.71 s at 900/s, vs 5.70 / 5.98 s at 5 s. Smoke test of the new default (no flags, 90/s, 60 s): p50 1.30 s, p99 1.88 s, 0 lost.
 - Cost: ~5x more micro-batches and Redis write rounds for sessions; each batch takes ~0.6-1.1 s, so the job is busy most of the time and has little headroom. If batch time exceeds the trigger, go back to 5 s. Items / log at 1 s were not measured (and the log would write ~5x more small files).
+
+## 2026-12-07: end-to-end test of the generative channel (Beijing time)
+
+- Decision: clicks list only fills a quota of q = 100 of the 200 candidates (taken from co-visitation); feature gen_rank = rank in the 128-beam, null when absent; arms baseline / A (candidates) / B (candidates + gen_rank); paired standard error, real if z > 2. The training side (week-3 samples) uses semantic ids, data and model from weeks 1-2 only; evaluation uses the weeks 1-3 ones.
+- Why: one backfill and unchanged pipeline; the rank is comparable across the two models where log-probabilities are not; weeks 1-2 avoids week-3 answers leaking into the codes, which would make the ranker over-trust gen_rank.
+- Cost: carts / orders rankers get click-oriented generative candidates; rank loses confidence information; a second semantic id table and model to keep paired (`semantic_ids_w12` with `gen_w12`).
