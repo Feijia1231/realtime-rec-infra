@@ -1,0 +1,15 @@
+{
+ "topic": "fresh90t1",
+ "rate_target": 90.0,
+ "rate_actual_send": 89.6,
+ "events_sent": 18900,
+ "probes": 162,
+ "lost": 0,
+ "poll_ms": 10,
+ "freshness_ms": {
+  "p50": 1422.0,
+  "p90": 1820.0,
+  "p99": 1980.0,
+  "max": 2013.0
+ }
+}

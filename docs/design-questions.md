@@ -472,3 +472,19 @@ Your prediction: p50 3 s, p99 5 s.
 - 10x the load costs only ~0.4 s at p50: the batch grows (about 440 -> 2,700 session rows) but its processing time barely moves. The trigger interval, not the load, sets freshness.
 - What a session feature misses: events from the last ~3-6 s. The gateway's recent channel and session counters lag by that much; trending lags by up to an hour by design.
 - To make it fresher: a shorter trigger (1 s would cut the waiting part to 0-1 s; cost: 5x more micro-batches and Redis write rounds, more Spark scheduling overhead), or continuous processing / a per-event consumer for session features. Not measured.
+
+### Q19b. Trigger 1 s instead of 5 s (measured 2026-12-07 Beijing time)
+
+Same setup, same events, only `--trigger "1 second"` (topics fresh90t1 / fresh900t1, Redis db 5 flushed between runs).
+
+| trigger | load | events sent | probes | p50 | p90 | p99 | max | lost |
+|---|---|---|---|---|---|---|---|---|
+| 5 s | 90/s | 18,900 | 162 | 3.31 s | 5.43 s | 5.70 s | 5.86 s | 0 |
+| 1 s | 90/s | 18,900 | 162 | 1.42 s | 1.82 s | 1.98 s | 2.01 s | 0 |
+| 5 s | 900/s | 189,000 | 162 | 3.69 s | 5.87 s | 5.98 s | 6.32 s | 0 |
+| 1 s | 900/s | 189,000 | 162 | 1.20 s | 1.59 s | 1.71 s | 1.73 s | 0 |
+
+- 1 s trigger: p50 ~2.3-3x lower, p99 ~2.9-3.5x lower. 204 micro-batches in each 1 s run (vs ~42 at 5 s): ~5x more batches and Redis write rounds.
+- Per-batch processing in the Spark log: ~0.7-1.1 s at 90/s, ~0.6-0.7 s at 900/s (last batches ~800 rows). With a 1 s trigger the job is busy most of the time: the processing time, not the trigger, is now the floor (~1 s). Going lower needs a cheaper per-batch path or a per-event consumer, not a shorter trigger.
+- 900/s came out slightly fresher than 90/s at 1 s. Only one run each; not treated as a real difference.
+- Decision: default trigger 1 s for the session query (freshness p99 < 2 s at 10x load); 5 s kept as the fallback if Spark falls behind (batch time > trigger).
