@@ -35,14 +35,18 @@ class Block(nn.Module):
         self.mlp = nn.Sequential(nn.Linear(d, 4 * d), nn.GELU(), nn.Linear(4 * d, d))
 
     def forward(self, x: torch.Tensor, cache: tuple | None = None) -> tuple[torch.Tensor, tuple]:
-        """cache = (k, v) of earlier positions, each (batch, heads, past, head_dim). Two uses:
-        a whole sequence with no cache (training, prefill), or new tokens after a cache."""
+        """cache = (k, v) of earlier positions, each (batch, heads, past, head_dim). Without a
+        cache: a whole sequence (training, prefill). With one: new tokens appended after it
+        (one token while decoding, several for an incremental prefill)."""
         b, t, d = x.shape
         q, k, v = self.qkv(self.ln1(x)).view(b, t, 3, self.heads, d // self.heads).permute(2, 0, 3, 1, 4)
+        mask = None
         if cache is not None:
+            past = cache[0].shape[2]
             k, v = torch.cat([cache[0], k], dim=2), torch.cat([cache[1], v], dim=2)
-            assert t == 1, "decode one token at a time after a cache (no causal mask needed then)"
-        att = F.scaled_dot_product_attention(q, k, v, is_causal=cache is None)
+            if t > 1:  # several new tokens (incremental prefill): new token i sees the cache and new tokens <= i
+                mask = torch.ones(t, past + t, dtype=torch.bool, device=x.device).tril(diagonal=past)
+        att = F.scaled_dot_product_attention(q, k, v, attn_mask=mask, is_causal=cache is None)
         x = x + self.proj(att.transpose(1, 2).reshape(b, t, d))
         return x + self.mlp(self.ln2(x)), (k, v)
 
