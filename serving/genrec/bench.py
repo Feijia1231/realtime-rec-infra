@@ -130,6 +130,8 @@ def main() -> None:
     ap.add_argument("--requests", type=int, default=3000)
     ap.add_argument("--share", type=int, default=5, help="sessions sampled per 1000")
     ap.add_argument("--beam", type=int, default=128)
+    ap.add_argument("--out", default="eval/results/gen_serving_bench.json")
+    ap.add_argument("--throughput-only", action="store_true", help="skip the cache and decode measurements")
     ap.add_argument("--device", default="mps" if torch.backends.mps.is_available() else "cpu")
     args = ap.parse_args()
 
@@ -146,16 +148,17 @@ def main() -> None:
     out = {"ckpt": args.ckpt, "device": args.device, "beam": args.beam, "requests": len(reqs),
            "sessions": len({r[0] for r in reqs}),
            "history_events_p50_p99": [int(np.percentile([len(r[1]) for r in reqs], q)) for q in (50, 99)]}
-    out["cache_on"] = sequential(model, trie, reqs, args.beam, 10_000, args.device)
-    print("cache on", json.dumps(out["cache_on"]["kinds"]["all"]), "saved", out["cache_on"]["prefill_saved"], flush=True)
-    out["cache_off"] = sequential(model, trie, reqs, args.beam, 0, args.device)
-    print("cache off", json.dumps(out["cache_off"]["kinds"]["all"]), flush=True)
-    out["decode"] = decode_compare(model, trie, reqs, args.beam, args.device)
-    print("decode", json.dumps(out["decode"]), flush=True)
+    if not args.throughput_only:
+        out["cache_on"] = sequential(model, trie, reqs, args.beam, 10_000, args.device)
+        print("cache on", json.dumps(out["cache_on"]["kinds"]["all"]), "saved", out["cache_on"]["prefill_saved"], flush=True)
+        out["cache_off"] = sequential(model, trie, reqs, args.beam, 0, args.device)
+        print("cache off", json.dumps(out["cache_off"]["kinds"]["all"]), flush=True)
+        out["decode"] = decode_compare(model, trie, reqs, args.beam, args.device)
+        print("decode", json.dumps(out["decode"]), flush=True)
     out["throughput"] = [throughput(model, trie, reqs, args.beam, mb, 2.0) for mb in (1, 4, 16, 32)]
     for t in out["throughput"]:
         print("throughput", json.dumps(t), flush=True)
-    Path("eval/results/gen_serving_bench.json").write_text(json.dumps(out, indent=1))
+    Path(args.out).write_text(json.dumps(out, indent=1))
 
 
 if __name__ == "__main__":

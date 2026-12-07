@@ -96,8 +96,11 @@ def trending_lists(item_hourly: pl.LazyFrame, windows: set[int]) -> dict[int, li
     return dict(zip(top["win_end"], top["aid"]))
 
 
-def gen_click_lists(sessions: list[dict], ckpt: str, sid_path: str, beam: int, batch: int) -> list[list[int]]:
-    """The generative model's click candidates (best first) for each session's history."""
+def gen_click_lists(sessions: list[dict], ckpt: str, sid_path: str, beam: int, batch: int,
+                    stale: int = 0) -> list[list[int]]:
+    """The generative model's click candidates (best first) for each session's history.
+    stale = n: generate from the history without its last n events (Q21: the list in Redis
+    lags the request by n events); everything else still sees the full history."""
     import torch
 
     from eval.gen_recall import Trie, generate
@@ -108,8 +111,8 @@ def gen_click_lists(sessions: list[dict], ckpt: str, sid_path: str, beam: int, b
     model.load_state_dict(ck["model"])
     model.to(device).eval()
     trie = Trie(sid_path, device)
-    hist = pl.DataFrame({"history_aids": [s["events"][1][:s["k"]] for s in sessions],
-                         "history_types": [s["events"][3][:s["k"]] for s in sessions]},
+    hist = pl.DataFrame({"history_aids": [s["events"][1][:max(0, s["k"] - stale)] for s in sessions],
+                         "history_types": [s["events"][3][:max(0, s["k"] - stale)] for s in sessions]},
                         schema={"history_aids": pl.List(pl.Int64), "history_types": pl.List(pl.Int64)})
     return generate(model, trie, hist, beam, batch, device, names=("clicks",))["clicks"]
 
@@ -220,6 +223,7 @@ def main() -> None:
     ap.add_argument("--gen-quota", type=int, default=100)
     ap.add_argument("--gen-beam", type=int, default=128)
     ap.add_argument("--gen-batch", type=int, default=16)
+    ap.add_argument("--gen-stale", type=int, default=0, help="generate from history minus its last N events (Q21)")
     ap.add_argument("--limit", type=int, default=0, help="first N sessions only (smoke tests)")
     ap.add_argument("--tag", default="", help="output data/backfill/{split}{tag}.parquet")
     args = ap.parse_args()
@@ -239,7 +243,7 @@ def main() -> None:
     gens: list | None = None
     if args.gen_ckpt:
         t1 = time.perf_counter()
-        gens = gen_click_lists(sessions, args.gen_ckpt, args.gen_sid, args.gen_beam, args.gen_batch)
+        gens = gen_click_lists(sessions, args.gen_ckpt, args.gen_sid, args.gen_beam, args.gen_batch, args.gen_stale)
         print(f"generative click lists for {len(gens):,} sessions ({args.gen_ckpt}, {args.gen_sid}): "
               f"{time.perf_counter() - t1:.0f}s, {1000 * (time.perf_counter() - t1) / max(1, len(gens)):.2f} ms/session",
               flush=True)

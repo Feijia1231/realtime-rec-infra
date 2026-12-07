@@ -72,6 +72,7 @@ def main() -> None:
     ap.add_argument("--drop", default="", help="comma-separated features to leave out (ablation)")
     ap.add_argument("--tag", default="", help="suffix for the results file")
     ap.add_argument("--data-tag", default="", help="read data/backfill/{train,eval}{data_tag}.parquet")
+    ap.add_argument("--eval-tag", default=None, help="eval file tag if different from --data-tag (Q21)")
     args = ap.parse_args()
     t0 = time.perf_counter()
     train = pl.read_parquet(f"data/backfill/train{args.data_tag}.parquet")
@@ -79,7 +80,7 @@ def main() -> None:
         ids = train["session_id"].unique().sort().to_numpy()  # random subset: low ids are older, longer sessions
         keep = np.random.default_rng(7).choice(ids, size=min(args.max_train_sessions, len(ids)), replace=False)
         train = train.filter(pl.col("session_id").is_in(keep.tolist()))
-    ev = pl.read_parquet(f"data/backfill/eval{args.data_tag}.parquet")
+    ev = pl.read_parquet(f"data/backfill/eval{args.data_tag if args.eval_tag is None else args.eval_tag}.parquet")
     eval_set = pl.read_parquet("data/eval/week4_eval.parquet")
     order = eval_set["session_id"].to_list()
     dropped = {f for f in args.drop.split(",") if f}

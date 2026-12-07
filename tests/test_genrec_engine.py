@@ -112,3 +112,17 @@ def test_decoding_only_clicks_matches_the_clicks_of_all_types(tmp_path):
     clicks = beam_decode_batch(model, trie, prefix, plen, beam=16, names=("clicks",))
     for e, c in zip(every, clicks):
         assert list(c) == ["clicks"] and c["clicks"][0] == e["clicks"][0]
+
+
+def test_update_tail_across_block_jumps_matches_a_full_prefill(tmp_path):
+    from eval.gen_recall import MAX_HISTORY
+    trie, model = random_trie(tmp_path), small_model()
+    aids = (list(trie.codes) * 3)[:100]
+    types = [i % 3 for i in range(100)]
+    cache = SessionCache(model, trie)
+    for n in (10, 40, 63, 64, 70, 95, 96, 100):  # crosses the jumps at 64 and 96
+        ev = [(t, trie.codes[a]) for a, t in zip(aids[:n], types[:n])]
+        e = cache.update_tail(1, n, ev[-MAX_HISTORY:], now_ms=n)
+    _, full = model(torch.tensor([history_tokens(aids, types, trie.codes)]))
+    for (k1, v1), (k2, v2) in zip(e.kv, full):
+        assert k1.shape == k2.shape and torch.allclose(k1, k2, atol=1e-5) and torch.allclose(v1, v2, atol=1e-5)

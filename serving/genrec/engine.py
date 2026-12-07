@@ -26,7 +26,7 @@ import torch
 import torch.nn.functional as F
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from eval.gen_recall import TYPES, Trie, kept_events  # noqa: E402
+from eval.gen_recall import MAX_HISTORY, TYPES, Trie, kept_events  # noqa: E402
 from training.gen_data import A0, B0, C0, CODES, TYPE0  # noqa: E402
 from training.gen_model import GenRec  # noqa: E402
 
@@ -53,27 +53,35 @@ class SessionCache:
         toks = [x for t, (a, b, c) in events for x in (TYPE0 + t, A0 + a, B0 + b, C0 + c)]
         return torch.tensor([toks], device=self.device)
 
-    @torch.no_grad()
     def update(self, session_id: int, aids: list[int], types: list[int], now_ms: int) -> Entry | None:
         """Bring the session's cache up to date with its full event list; None if no event has a code."""
-        self._expire(now_ms)
         ev = [(t, self.trie.codes[a]) for a, t in zip(aids, types) if a in self.trie.codes]
-        n = len(ev)
+        return self.update_tail(session_id, len(ev), ev[-MAX_HISTORY:], now_ms)
+
+    @torch.no_grad()
+    def update_tail(self, session_id: int, n: int, tail: list[tuple[int, tuple[int, int, int]]],
+                    now_ms: int) -> Entry | None:
+        """Same as update(), from what the model can see: the count n of coded events and the
+        last min(n, 63) of them as (type, (a, b, c)). Block jumps keep at most 63 events, so
+        this is all the async consumer (Q21) has to store per session."""
+        self._expire(now_ms)
         if n == 0:
             self.stats["no_history"] += 1
             return None
+        assert len(tail) == min(n, MAX_HISTORY)
+        ev = tail[len(tail) - kept_events(n):]  # the events the model sees, oldest first
         start = n - kept_events(n)
         e = self.entries.pop(session_id, None)
         self.stats["tokens_without_cache"] += 4 * (n - start)  # what a cache-less server would prefill
         if e is not None and e.start == start and e.n_events <= n:
-            new = ev[e.n_events:]
+            new = ev[len(ev) - (n - e.n_events):] if n > e.n_events else []
             if new:
                 _, e.kv = self.model(self._tokens(new), e.kv)
                 self.stats["tokens_prefilled"] += 4 * len(new)
             self.stats["hit"] += 1
         else:
             self.stats["jump" if e is not None and e.start != start else "miss"] += 1
-            _, kv = self.model(self._tokens(ev[start:]))
+            _, kv = self.model(self._tokens(ev))
             e = Entry(n_events=n, start=start, kv=kv, last_ms=now_ms)
             self.stats["tokens_prefilled"] += 4 * (n - start)
         e.n_events, e.last_ms = n, now_ms

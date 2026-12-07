@@ -41,6 +41,8 @@ def main() -> None:
     ap.add_argument("--warmup", type=float, default=30, help="seconds sent before probing starts")
     ap.add_argument("--sample", type=int, default=100, help="probe every N-th event")
     ap.add_argument("--poll-ms", type=float, default=10)
+    ap.add_argument("--key-prefix", default="sess:", help="sess: (Spark features) or gen: (generative list, Q21)")
+    ap.add_argument("--out", default="", help="default eval/results/freshness_{topic}.json")
     ap.add_argument("--timeout", type=float, default=60, help="give up on a probe after this many seconds")
     args = ap.parse_args()
 
@@ -60,7 +62,7 @@ def main() -> None:
             if items:
                 pipe = r.pipeline()
                 for (sid, _), _ in items:
-                    pipe.hget(f"sess:{sid}", "version")
+                    pipe.hget(f"{args.key_prefix}{sid}", "version")
                 versions = pipe.execute()
                 now = time.perf_counter()
                 with lock:
@@ -106,13 +108,13 @@ def main() -> None:
     actual_rate = sent / (time.perf_counter() - t0)
 
     ms = np.array(lags) * 1000
-    out = {"topic": args.topic, "rate_target": args.rate, "rate_actual_send": round(actual_rate, 1),
+    out = {"topic": args.topic, "key_prefix": args.key_prefix, "rate_target": args.rate, "rate_actual_send": round(actual_rate, 1),
            "events_sent": sent, "probes": len(lags), "lost": len(lost),
            "poll_ms": args.poll_ms,
            "freshness_ms": {q: round(float(np.percentile(ms, p)), 0)
                             for q, p in (("p50", 50), ("p90", 90), ("p99", 99), ("max", 100))} if len(ms) else {}}
     print(json.dumps(out, indent=1))
-    Path(f"eval/results/freshness_{args.topic}.json").write_text(json.dumps(out, indent=1))
+    Path(args.out or f"eval/results/freshness_{args.topic}.json").write_text(json.dumps(out, indent=1))
 
 
 if __name__ == "__main__":
