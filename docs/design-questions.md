@@ -488,3 +488,20 @@ Same setup, same events, only `--trigger "1 second"` (topics fresh90t1 / fresh90
 - Per-batch processing in the Spark log: ~0.7-1.1 s at 90/s, ~0.6-0.7 s at 900/s (last batches ~800 rows). With a 1 s trigger the job is busy most of the time: the processing time, not the trigger, is now the floor (~1 s). Going lower needs a cheaper per-batch path or a per-event consumer, not a shorter trigger.
 - 900/s came out slightly fresher than 90/s at 1 s. Only one run each; not treated as a real difference.
 - Agreed: sessions query defaults to a 1 s trigger (`--sessions-trigger`), items and log stay at 5 s (`--trigger`); see decisions.md. The runs above used `--trigger "1 second" --queries sessions` before this flag existed.
+
+## Q20. End-to-end: generative channel in front of the ranker (status: in discussion, 2026-12-07 Beijing time)
+
+Leakage rule from Q13: ranker training samples are cut in week 3 with features from weeks 1-2, so every model whose output becomes a training feature or candidate must also be fit on weeks 1-2 only. Week-4 evaluation keeps the weeks 1-3 generative model (step_036700).
+
+- Q: the backfill has one 200-candidate set per session for the three rankers, but the generative model decodes one list per type. Which list fills the quota?
+  - Your answer: the clicks list only.
+  - Why it is acceptable: one backfill, same data size, pipeline unchanged.
+  - Cost: carts / orders rankers get candidates picked for the next click. To be measured: recall of cart / order targets with the clicks list (vs 0.249 / 0.519 gen-alone @20 with their own lists). Orders are often already carted (recent channel), so the loss there may be small; not measured.
+- Q: what goes in the generative feature, given two models (weeks 1-2 for training, weeks 1-3 for eval) and many candidates not in the beam?
+  - Your answer: the rank in the beam (log-probabilities of two models need not share a scale); null when not in the beam (LightGBM learns a default direction for missing).
+  - Follow-up: beam is 128 but q = 100 slots. Your answer: give the rank to any candidate in the 128 beam, wherever it came from (a co-visitation candidate at gen rank 110 gets 110). The feature then means "where the generative model puts this item", independent of which channel brought it.
+  - Follow-up: the rank loses confidence (top-1 at p = 0.9 vs a flat list). Your answer: no extra feature this time.
+- Q: q, the arms, and what each shows.
+  - Your answer: q = 100 (best @200 recall offline, 0.467 -> 0.507 clicks; it removes 100 co-visitation slots).
+  - Arms: baseline (today's ranker), A = gen candidates (q = 100) without the feature, B = candidates + gen rank feature.
+  - Your answer: A vs baseline tests the candidates (did retrieval give the ranker more answers it can use); B vs A tests the ranker (does it use the signal).
