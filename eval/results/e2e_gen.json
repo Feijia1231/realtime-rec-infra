@@ -1,0 +1,89 @@
+{
+ "A_vs_base": {
+  "clicks": {
+   "A": 0.3857,
+   "B": 0.3878,
+   "diff": 0.0021,
+   "se_paired": 0.0003,
+   "z": 6.75,
+   "sessions": 98044,
+   "sessions_changed": 905
+  },
+  "carts": {
+   "A": 0.3033,
+   "B": 0.306,
+   "diff": 0.0027,
+   "se_paired": 0.0006,
+   "z": 4.2,
+   "sessions": 17197,
+   "sessions_changed": 469
+  },
+  "orders": {
+   "A": 0.53,
+   "B": 0.5462,
+   "diff": 0.0162,
+   "se_paired": 0.0016,
+   "z": 10.27,
+   "sessions": 7747,
+   "sessions_changed": 335
+  }
+ },
+ "B_vs_A": {
+  "clicks": {
+   "A": 0.3878,
+   "B": 0.3956,
+   "diff": 0.0078,
+   "se_paired": 0.0005,
+   "z": 14.7,
+   "sessions": 98044,
+   "sessions_changed": 2722
+  },
+  "carts": {
+   "A": 0.306,
+   "B": 0.3133,
+   "diff": 0.0074,
+   "se_paired": 0.0008,
+   "z": 9.44,
+   "sessions": 17197,
+   "sessions_changed": 757
+  },
+  "orders": {
+   "A": 0.5462,
+   "B": 0.5513,
+   "diff": 0.0052,
+   "se_paired": 0.001,
+   "z": 5.37,
+   "sessions": 7747,
+   "sessions_changed": 233
+  }
+ },
+ "B_vs_base": {
+  "clicks": {
+   "A": 0.3857,
+   "B": 0.3956,
+   "diff": 0.0099,
+   "se_paired": 0.0005,
+   "z": 18.06,
+   "sessions": 98044,
+   "sessions_changed": 2889
+  },
+  "carts": {
+   "A": 0.3033,
+   "B": 0.3133,
+   "diff": 0.01,
+   "se_paired": 0.0009,
+   "z": 11.33,
+   "sessions": 17197,
+   "sessions_changed": 948
+  },
+  "orders": {
+   "A": 0.53,
+   "B": 0.5513,
+   "diff": 0.0214,
+   "se_paired": 0.0017,
+   "z": 12.34,
+   "sessions": 7747,
+   "sessions_changed": 458
+  }
+ }
+}

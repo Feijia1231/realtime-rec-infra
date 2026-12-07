@@ -489,7 +489,7 @@ Same setup, same events, only `--trigger "1 second"` (topics fresh90t1 / fresh90
 - 900/s came out slightly fresher than 90/s at 1 s. Only one run each; not treated as a real difference.
 - Agreed: sessions query defaults to a 1 s trigger (`--sessions-trigger`), items and log stay at 5 s (`--trigger`); see decisions.md. The runs above used `--trigger "1 second" --queries sessions` before this flag existed.
 
-## Q20. End-to-end: generative channel in front of the ranker (status: in discussion, 2026-12-07 Beijing time)
+## Q20. End-to-end: generative channel in front of the ranker (status: measured 2026-12-07 Beijing time)
 
 Leakage rule from Q13: ranker training samples are cut in week 3 with features from weeks 1-2, so every model whose output becomes a training feature or candidate must also be fit on weeks 1-2 only. Week-4 evaluation keeps the weeks 1-3 generative model (step_036700).
 
@@ -525,3 +525,34 @@ Weeks 1-2 artefacts (measured 2026-12-07):
 - Smoke test, eval backfill with the generative channel, first 2,000 sessions: click answer among the 200 candidates 0.496; 52% of candidates have a gen_rank; 13.5 ms/session generation while training shared the GPU.
 
 Run: `tools/e2e_gen.sh` (waits for training, then backfills, three rankers, paired comparisons -> `eval/results/e2e_gen.json`, log `data/e2e_gen.log`).
+
+Results (`tools/e2e_gen.sh`, 2026-12-07 ~20:00-20:35 Beijing time; `eval/results/e2e_gen.json`, `ranker_{base,genA,genB}.json`):
+
+Weeks 1-2 model: 26,239 steps, 0.91 h, loss 6.79 -> 1.88 (weeks 1-3 model: 1.82). Sanity on 5,000 week-4 sessions (not used on week 4): gen alone @20 clicks 0.287 (weeks 1-3 model 0.316 at the same checkpoint stage; two weeks further from week 4).
+Backfill: train 500,000 sessions -> 223,924 kept (baseline 208,601; the generative candidates bring answers into more sessions), 4,745,943 rows, generation 2.74 ms/session (23 min); eval 100,000 sessions, 19,998,514 rows, generation 2.80 ms/session (4.7 min).
+
+Recall@20 on the week-4 evaluation set after ranking (all 100k sessions; clicks 98,044, carts 17,197, orders 7,747 sessions):
+
+| | candidates @200 (clicks / carts / orders) | ranked @20 clicks | carts | orders |
+|---|---|---|---|---|
+| merge order, no ranker | 0.4668 / 0.3877 / 0.5873 | 0.3777 | 0.2962 | 0.5185 |
+| baseline ranker | same | 0.3857 | 0.3033 | 0.5300 |
+| A: + generative candidates (q = 100) | 0.5068 / 0.4150 / 0.6171 | 0.3878 | 0.3060 | 0.5462 |
+| B: A + gen_rank feature | same as A | **0.3956** | **0.3133** | **0.5513** |
+
+Paired differences (diff, se_paired, z; sessions whose result changed):
+
+| | clicks | carts | orders |
+|---|---|---|---|
+| A vs baseline (candidates) | +0.0021, 0.0003, z 6.8 (905) | +0.0027, 0.0006, z 4.2 (469) | +0.0162, 0.0016, z 10.3 (335) |
+| B vs A (ranker uses the signal) | +0.0078, 0.0005, z 14.7 (2,722) | +0.0074, 0.0008, z 9.4 (757) | +0.0052, 0.0010, z 5.4 (233) |
+| B vs baseline | **+0.0099**, 0.0005, z 18.1 (2,889) | **+0.0100**, 0.0009, z 11.3 (948) | **+0.0214**, 0.0017, z 12.3 (458) |
+
+What it says:
+- All three differences are real by the agreed rule (z > 2 everywhere).
+- Candidates alone (A) raise the @200 ceiling by 4.0 / 2.7 / 3.0 points but recall@20 only by 0.2 / 0.3 / 1.6: without a signal saying which new candidates are good, the ranker puts few of them in the top 20 (clicks ability falls 0.826 -> 0.765 because the ceiling grew more than the hits).
+- gen_rank is what turns the ceiling into hits: in B it is the click ranker's top feature (0.53 of gain), 0.07 for carts, 0.04 for orders. Clicks gain most from the feature, orders most from the candidates.
+- Orders gain most overall (+2.1 points) even though the candidates come from the clicks list: the click list still finds the items people end up buying.
+- The leakage worry did not show here (training side weeks 1-2 only); the 0.53 gain share is the same as in the leaky smoke test, so that number alone could not have told the two apart. Not tested: how much worse option (b) would have been.
+- Before this, the ranker added +0.8 points over the merge order on clicks (Q14); the generative channel adds +1.0 on top of the ranker. Total over the merge order: +1.8 / +1.7 / +3.3 points.
+- Not measured: q other than 100, the carts / orders own lists, serving cost of running generation per request in the gateway (offline 2.8 ms/session in batches of 16; online p99 ~24 ms per request at beam 128, Q18).
