@@ -74,3 +74,9 @@ idempotent instead of trying to get exactly-once from Redis. See design-question
 - Decision: train the generative recommender with plain PyTorch on this Mac (MPS); Ray Train is dropped from the plan and from the never-cut list.
 - Why (your call): one machine, one process; Ray Train's value is spreading training over workers / GPUs and restarting failed workers, none of which happens here. It would add a dependency and setup time on a day that is already short.
 - Cost: no distributed-training example in the project; "how would this scale to many GPUs" stays a verbal answer (data parallel, DDP).
+
+## 2026-12-07: session-feature trigger 1 s (Beijing time)
+
+- Decision (your call): the `sessions` query runs on a 1 s trigger (`--sessions-trigger`, default "1 second"); `items` and the Parquet `log` stay on 5 s (`--trigger`).
+- Why: measured (Q19b) freshness p99 1.98 s at 90/s and 1.71 s at 900/s, vs 5.70 / 5.98 s at 5 s. Smoke test of the new default (no flags, 90/s, 60 s): p50 1.30 s, p99 1.88 s, 0 lost.
+- Cost: ~5x more micro-batches and Redis write rounds for sessions; each batch takes ~0.6-1.1 s, so the job is busy most of the time and has little headroom. If batch time exceeds the trigger, go back to 5 s. Items / log at 1 s were not measured (and the log would write ~5x more small files).

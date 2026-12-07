@@ -487,4 +487,4 @@ Same setup, same events, only `--trigger "1 second"` (topics fresh90t1 / fresh90
 - 1 s trigger: p50 ~2.3-3x lower, p99 ~2.9-3.5x lower. 204 micro-batches in each 1 s run (vs ~42 at 5 s): ~5x more batches and Redis write rounds.
 - Per-batch processing in the Spark log: ~0.7-1.1 s at 90/s, ~0.6-0.7 s at 900/s (last batches ~800 rows). With a 1 s trigger the job is busy most of the time: the processing time, not the trigger, is now the floor (~1 s). Going lower needs a cheaper per-batch path or a per-event consumer, not a shorter trigger.
 - 900/s came out slightly fresher than 90/s at 1 s. Only one run each; not treated as a real difference.
-- Proposed (not yet agreed, job default still 5 s): trigger 1 s for the session query (freshness p99 < 2 s at 10x load); 5 s kept as the fallback if Spark falls behind (batch time > trigger).
+- Agreed: sessions query defaults to a 1 s trigger (`--sessions-trigger`), items and log stay at 5 s (`--trigger`); see decisions.md. The runs above used `--trigger "1 second" --queries sessions` before this flag existed.

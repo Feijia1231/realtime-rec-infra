@@ -134,7 +134,10 @@ def main() -> None:
     ap.add_argument("--log-dir", type=Path, default=Path("data/stream_log"))
     ap.add_argument("--queries", default="sessions,items,log")
     ap.add_argument("--max-offsets", type=int, default=500_000, help="max Kafka records per micro-batch")
-    ap.add_argument("--trigger", default="5 seconds")
+    # Q19b: sessions at 1 s give freshness p99 < 2 s (measured); items and the Parquet log
+    # stay at 5 s (not measured at 1 s; 1 s would write ~5x more small log files)
+    ap.add_argument("--sessions-trigger", default="1 second")
+    ap.add_argument("--trigger", default="5 seconds", help="items and log queries")
     ap.add_argument("--once", action="store_true", help="process what is available now, then stop")
     ap.add_argument("--shuffle-partitions", type=int, default=8)
     args = ap.parse_args()
@@ -145,8 +148,8 @@ def main() -> None:
     want = set(args.queries.split(","))
     redis_kw = dict(host=args.redis_host, db=args.redis_db)
 
-    def trig(w):
-        return w.trigger(availableNow=True) if args.once else w.trigger(processingTime=args.trigger)
+    def trig(w, every=args.trigger):
+        return w.trigger(availableNow=True) if args.once else w.trigger(processingTime=every)
 
     def report(name, batch_id, t0, n, written, skipped, extra=""):
         print(f"[{name}] batch {batch_id}: {n:,} rows, wrote {written:,}, stale-skipped {skipped:,}"
@@ -180,7 +183,8 @@ def main() -> None:
         queries.append(trig(
             sessions.writeStream.queryName("sessions").outputMode("update")
             .option("checkpointLocation", str(args.checkpoint_dir / "sessions"))
-            .foreachBatch(sink_sessions)
+            .foreachBatch(sink_sessions),
+            args.sessions_trigger,
         ).start())
 
     # Kafka does not dedup (Q6) and a restarted replayer resends events (Q7).
