@@ -456,3 +456,19 @@ Replay: 3,000 week-4 requests (every event of 570 sampled sessions, real time or
 - Decoding, shared prefix vs prefix copied per beam: p50 13.1 vs 45.8 ms, p99 15.4 vs 72.5 ms (3.5x / 4.7x).
 - Throughput (all 3,000 requests submitted at once, max_wait 2 ms): max_batch 1 / 4 / 16 / 32 -> 68 / 147 / 206 / 208 requests/s; batching gives 3x and saturates by 16. The wait times in this saturation test are queueing, not a latency figure; latency under a paced load is measured through the gateway on 12/8.
 - Timeout budget (to decide on 12/8): the generative call alone is ~24 ms p99 at batch 1, above the gateway's 10 ms Redis budget, so it needs its own budget or an asynchronous / precomputed path.
+
+## Q19. Feature freshness (status: measured 2026-12-07 Beijing time)
+
+Definition (agreed): from the moment the event is handed to the Kafka producer (wall clock) to the moment Redis shows `sess:{session_id}` with version >= the event's seq, i.e. when the gateway can read it. Event timestamps (2022) are not used. Replayer and probe in one process (`tools/freshness.py`, one clock); every 100th (90/s) or 1000th (900/s) event after a 30 s warm-up probed; Redis polled every 10 ms, so each value can be up to ~10 ms late. Spark job: `sessions` query only, trigger 5 s, its own topic, checkpoint and Redis db 5 (existing data untouched; db 5 flushed after). Trending is not measured: it is hourly by design (a window is written when it closes).
+
+Your prediction: p50 3 s, p99 5 s.
+
+| load | events sent | probes | p50 | p90 | p99 | max | lost |
+|---|---|---|---|---|---|---|---|
+| 90 events/s (real OTTO average) | 18,900 | 162 | 3.31 s | 5.43 s | 5.70 s | 5.86 s | 0 |
+| 900 events/s (10x) | 189,000 | 162 | 3.69 s | 5.87 s | 5.98 s | 6.32 s | 0 |
+
+- Freshness = waiting for the next micro-batch (0-5 s, uniform) + processing that batch (~0.9-1.2 s per batch in the Spark log at both loads). Your prediction missed the processing part, which is why p50 is ~3.3-3.7 s, not 2.5-3 s.
+- 10x the load costs only ~0.4 s at p50: the batch grows (about 440 -> 2,700 session rows) but its processing time barely moves. The trigger interval, not the load, sets freshness.
+- What a session feature misses: events from the last ~3-6 s. The gateway's recent channel and session counters lag by that much; trending lags by up to an hour by design.
+- To make it fresher: a shorter trigger (1 s would cut the waiting part to 0-1 s; cost: 5x more micro-batches and Redis write rounds, more Spark scheduling overhead), or continuous processing / a per-event consumer for session features. Not measured.
