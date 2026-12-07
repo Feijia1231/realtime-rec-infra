@@ -556,3 +556,24 @@ What it says:
 - The leakage worry did not show here (training side weeks 1-2 only); the 0.53 gain share is the same as in the leaky smoke test, so that number alone could not have told the two apart. Not tested: how much worse option (b) would have been.
 - Before this, the ranker added +0.8 points over the merge order on clicks (Q14); the generative channel adds +1.0 on top of the ranker. Total over the merge order: +1.8 / +1.7 / +3.3 points.
 - Not measured: q other than 100, the carts / orders own lists, serving cost of running generation per request in the gateway (offline 2.8 ms/session in batches of 16; online p99 ~24 ms per request at beam 128, Q18).
+
+## Q21. Serving the generative channel online within the gateway budget (status: decided 2026-12-07 Beijing time; measurements pending)
+
+Constraint: the gateway has 10 ms per request; generation at beam 128 is ~24 ms p99 per request (Q18, decode-bound).
+
+- Q: synchronous call per request, or asynchronous precompute? Who triggers it?
+  - Your answer: asynchronous, in a separate Kafka consumer. Each event updates the session's list; the gateway reads `gen:{session_id}` from Redis like a feature (~1 ms).
+  - Why a separate consumer and not inside Spark: PyTorch inside Spark micro-batches would compete with feature computation for CPU/GPU and couple their latencies; a separate process restarts and scales on its own, and a crash there does not stop features.
+  - Bonus: Kafka is keyed by session_id, so one consumer sees all of a session's events in order and `SessionCache` (incremental prefill, Q18) works inside it unchanged.
+- Q: after a restart or partition rebalance the in-memory KV caches are gone. Where does the full history come from?
+  - Your answer: the event log.
+  - Correction: the Parquet event log is written every 5 s (Q19: items/log trigger), partitioned by day: rebuilding one session means scanning a day partition, and the newest events are not there yet. What the model needs is small: block-jump truncation keeps at most 63 events (`kept_events`), which depends only on the event count. Decision: the consumer keeps its own `genhist:{session_id}` in Redis (event count + the last 63 events, with seq as version) and rebuilds from it; the KV cache is only an optimisation.
+- Q: the list in Redis may be from one event earlier (generation not done yet when the request comes). Acceptable?
+  - Your answer: use the one-step-old list.
+  - To measure (worst case): evaluate arm B with the generative list computed from history k-1 (every request one step stale), ranker unchanged.
+- Q: no list at all (generation down, new session)?
+  - Agreed: fall back to the baseline: all 200 merge slots to co-visitation and the baseline ranker without gen_rank (it is in the model registry), so the ranker never sees an all-null gen_rank it was not trained on.
+- Q: one Mac does ~206 requests/s at batch 16 (Q18); peak is 900 events/s. What gives?
+  - Your answer: skip events at peak. Refinement: skip by coalescing per session: of a backlog, only each session's newest event is generated; older ones would be overwritten anyway, so nothing is lost beyond "one step old".
+  - If coalescing is not enough, your answer: shrink the beam first (before adding machines).
+  - Correction: the beam bounds the quota: q = 100 needs beam >= 100, and gen_rank is a rank inside the beam. A smaller beam means a smaller q and a different gen_rank range, so the ranker has to be retrained at that beam. Decide by measurement: throughput and arm-B recall at beam 32 / 64 / 128; pick the largest beam whose throughput covers the coalesced peak with headroom.
