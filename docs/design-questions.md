@@ -367,3 +367,18 @@ and the Spark backfill:
 Your answer:
 
 Result:
+
+## Q16. Generative recommender: history format, semantic ids, training data (status: in discussion, 2026-12-07 Beijing time)
+
+Measured on all of OTTO (4 weeks): 1,855,603 distinct items; 1,820,491 have co-visitation neighbours (~35k have none); 12,899,779 sessions, 216,716,096 events; session length p50 / p90 / p99 / max = 6 / 39 / 176 / 500 events; sessions longer than 256 events hold 7.5% of all events.
+
+Reference: vllm-gr / OneRec (read 2026-12-07): history is appended in time order inside a fixed prompt and reused through prefix caching; one prefill, then the beams share the prompt KV and only their own generated tokens are appended (parent indices); semantic ids are 3 levels x 8192 codes; collisions are allowed and resolved to the most popular item (`sid_to_pid_strategy = most_popular_after_downsampling`); a 3-level trie (constraint table) restricts each decoding step to legal continuations, so every generated id is a real item.
+
+- History order (your answer): time order, append only, so a new event never changes the existing prefix and the KV cache stays valid. "Most recent first" would change the whole prefix on every event.
+- Event type (your answer): one type token per event (click / cart / order), placed **before** the item's 3 codes, so the model predicts the next action first. Consequence: at serving time the type token can be forced to click, cart or order and only the codes decoded, giving one candidate list per evaluation target from one prefill. Cost: 4 tokens per event instead of 3.
+- Truncation (your answer): jump in blocks, L = 256: when the history reaches L, drop the oldest half at once, then append again. The cache is invalidated once per L/2 instead of on every event (a sliding window of the last N invalidates it every time). Open: L counted in events or tokens.
+- Codes (your answer): 3 levels x 256 codes (16.8M slots for 1.86M items).
+- Collisions (your answer): allowed; the most popular item of a code wins (popularity from weeks 1-3 only). Cost: the other items sharing that code can never be generated. To measure before accepting: how many items, and what share of week-4 clicks, become unreachable.
+- Items without co-visitation neighbours (your answer): one separate first-level cluster; codes 2-3 inside it assigned by popularity (65,536 slots for ~35k items, no collisions).
+- Data (your answer): semantic-id clustering, popularity and training sequences all from weeks 1-3; evaluation on the 100k week-4 sessions. Week-4 items never seen in weeks 1-3 have no code and cannot be generated: count them.
+- Open: number of training steps on the Mac (time 100 steps first).
