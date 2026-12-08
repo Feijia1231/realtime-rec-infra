@@ -1,0 +1,89 @@
+{
+ "baseh100_vs_base": {
+  "clicks": {
+   "A": 0.3857,
+   "B": 0.3895,
+   "diff": 0.0039,
+   "se_paired": 0.0004,
+   "z": 8.68,
+   "sessions": 98044,
+   "sessions_changed": 1896
+  },
+  "carts": {
+   "A": 0.3033,
+   "B": 0.3047,
+   "diff": 0.0015,
+   "se_paired": 0.0007,
+   "z": 2.09,
+   "sessions": 17197,
+   "sessions_changed": 568
+  },
+  "orders": {
+   "A": 0.53,
+   "B": 0.5289,
+   "diff": -0.001,
+   "se_paired": 0.0012,
+   "z": -0.88,
+   "sessions": 7747,
+   "sessions_changed": 210
+  }
+ },
+ "genBh100_vs_genB": {
+  "clicks": {
+   "A": 0.3956,
+   "B": 0.3964,
+   "diff": 0.0008,
+   "se_paired": 0.0004,
+   "z": 2.19,
+   "sessions": 98044,
+   "sessions_changed": 1206
+  },
+  "carts": {
+   "A": 0.3133,
+   "B": 0.3139,
+   "diff": 0.0005,
+   "se_paired": 0.0006,
+   "z": 0.91,
+   "sessions": 17197,
+   "sessions_changed": 434
+  },
+  "orders": {
+   "A": 0.5513,
+   "B": 0.5481,
+   "diff": -0.0032,
+   "se_paired": 0.001,
+   "z": -3.19,
+   "sessions": 7747,
+   "sessions_changed": 184
+  }
+ },
+ "genBh100_vs_baseh100": {
+  "clicks": {
+   "A": 0.3895,
+   "B": 0.3964,
+   "diff": 0.0068,
+   "se_paired": 0.0005,
+   "z": 13.03,
+   "sessions": 98044,
+   "sessions_changed": 2625
+  },
+  "carts": {
+   "A": 0.3047,
+   "B": 0.3139,
+   "diff": 0.0091,
+   "se_paired": 0.0009,
+   "z": 10.62,
+   "sessions": 17197,
+   "sessions_changed": 889
+  },
+  "orders": {
+   "A": 0.5289,
+   "B": 0.5481,
+   "diff": 0.0192,
+   "se_paired": 0.0017,
+   "z": 11.53,
+   "sessions": 7747,
+   "sessions_changed": 420
+  }
+ }
+}

@@ -273,7 +273,7 @@ def main() -> None:
     compared_rank = {}
     for arm, rows in rank_rows.items():
         compared_rank[arm] = len(rows)
-        mdir = ROOT / "data" / "models" / ("genB" if arm == "gen" else "base")
+        mdir = ROOT / "data" / "models" / ("genBh100" if arm == "gen" else "baseh100")  # gateway defaults
         for t, target in enumerate(("clicks", "carts", "orders")):
             b = lgb.Booster(model_file=str(mdir / f"lgbm_{target}.txt"))
             for sid, names, feats, scores, ranked, aids in rows:

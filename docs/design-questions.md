@@ -745,3 +745,19 @@ Per request: 200 candidates x 27 features; models of 204 (clicks) / 124 (carts) 
   - Item counts are compared on 882 sessions only: after a replay, `item:{aid}` holds the two newest windows, so it can answer "last closed hour" only for requests in the replay's final hour, which is all live traffic asks. The first run compared every session and reported 1,425 false mismatches (session 46 asked for 00:00; the item held 09:00 and 10:00). The check now adds 500 sessions from the final hour and compares item counts only there.
   - Bugs the check found on the way: the gateway did not fill `feature_names`, so the first comparison checked nothing and passed silently; the check now fails if the names are missing. Negative control: cart weight 11.0 instead of 11.5 in Go gives 882 trend_score mismatches (every comparable session).
 - Feature logging and per-request ranking latency: in the load test.
+
+### Q23 results with the servable rules (measured 2026-12-08)
+
+Re-backfill with the 100-event history and the 7-day reset (`tools/q23_hist100.sh`), rankers retrained (`data/models/baseh100`, `genBh100`), paired vs the earlier whole-history models:
+
+| | clicks | carts | orders |
+|---|---|---|---|
+| baseline: new vs old | 0.3895 vs 0.3857, +0.0039 (z 8.7) | 0.3047 vs 0.3033, +0.0015 (2.1) | 0.5289 vs 0.5300, -0.0010 (-0.9) |
+| arm B: new vs old | 0.3964 vs 0.3956, +0.0008 (2.2) | 0.3139 vs 0.3133, +0.0005 (0.9) | 0.5481 vs 0.5513, -0.0032 (-3.2) |
+| new: B vs baseline | +0.0068 (13.0) | +0.0091 (10.6) | +0.0192 (11.5) |
+
+- These are the numbers the gateway can actually serve: the old models used whole-history features, which serving cannot compute (an exact skew for ~1% of candidates, the ones that matter for carts and orders).
+- The generative gain under servable rules: +0.7 / +0.9 / +1.9 points (was +1.0 / +1.0 / +2.1 with whole-history features).
+- Arm B loses 0.0032 on orders; the 100-event window alone cost 0.0001 (not significant), so most of it is likely the 7-day reset or retraining variance; not separated.
+- The baseline gains on clicks (+0.0039): not explained yet (the reset changes recent / co-visitation for resumed sessions; retraining also differs).
+- The gateway now loads `baseh100` / `genBh100` by default; consistency check rerun with them: 2,312 ranked sessions, 0 mismatches (2 requests hit a Redis timeout: availability, not consistency).
