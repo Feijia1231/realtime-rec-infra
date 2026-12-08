@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/binary"
 	"strconv"
 	"testing"
 	"time"
@@ -128,5 +129,27 @@ func TestMalformedFieldIsCountedNotFatal(t *testing.T) {
 	}
 	if testutil.ToFloat64(parseErrors.WithLabelValues("clicks_30m")) != before+1 {
 		t.Fatal("parse error not counted")
+	}
+}
+
+func TestLastAidsFromEvents(t *testing.T) {
+	ev := ""
+	for i := 0; i < 25; i++ { // 25 events: the last 20 aids, oldest first
+		b := make([]byte, evSize)
+		binary.LittleEndian.PutUint32(b, uint32(1000+i))
+		b[4] = byte(i % 3)
+		binary.LittleEndian.PutUint64(b[5:], uint64(1659300000000+int64(i)))
+		ev += string(b)
+	}
+	got := lastAids(map[string]string{"ev": ev, "last_aids": "1,2"})
+	if len(got) != 20 || got[0] != 1005 || got[19] != 1024 {
+		t.Fatalf("got %v", got)
+	}
+	e := parseEvents(ev)
+	if len(e) != 25 || e[24].typ != 0 || e[23].typ != 2 || e[24].ts != 1659300000024 {
+		t.Fatalf("events %v", e[23:])
+	}
+	if old := lastAids(map[string]string{"last_aids": "1,2"}); len(old) != 2 {
+		t.Fatal("keys written before Q23 still read last_aids")
 	}
 }

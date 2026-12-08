@@ -4,6 +4,7 @@ package main
 // Pure functions: no Redis, no clock, so they are unit-tested directly.
 
 import (
+	"encoding/binary"
 	"strconv"
 	"strings"
 	"time"
@@ -38,7 +39,7 @@ func sessionFromHash(h map[string]string, nowMs int64) *pb.SessionFeatures {
 		Orders_30M:       int32(num(h, "orders_30m")),
 		DistinctAids_30M: int32(num(h, "distinct_aids_30m")),
 		MeanGapS_30M:     numf(h, "mean_gap_s_30m", -1),
-		LastAids:         parseAids(h["last_aids"]),
+		LastAids:         lastAids(h),
 	}
 	// Redis holds the window "as of the last event". With no event for 30 min every
 	// counted event has left the window, so the true counts are 0 (Q11).
@@ -148,6 +149,46 @@ func hasSource(c *pb.Candidate, s pb.Source) bool {
 		}
 	}
 	return false
+}
+
+// histEvent is one of the session's last 100 events (Q23), oldest first in sess:{id} ev.
+type histEvent struct {
+	aid int64
+	typ int32
+	ts  int64
+}
+
+const evSize = 13 // little-endian int32 aid, uint8 type, int64 ts (streaming/features/session_features.py EV)
+
+func parseEvents(v string) []histEvent {
+	b := []byte(v)
+	out := make([]histEvent, 0, len(b)/evSize)
+	for i := 0; i+evSize <= len(b); i += evSize {
+		out = append(out, histEvent{
+			aid: int64(int32(binary.LittleEndian.Uint32(b[i:]))),
+			typ: int32(b[i+4]),
+			ts:  int64(binary.LittleEndian.Uint64(b[i+5:])),
+		})
+	}
+	return out
+}
+
+// lastAids: the last 20 aids, oldest first. From ev since Q23; keys written before carry
+// last_aids instead.
+func lastAids(h map[string]string) []int64 {
+	v, ok := h["ev"]
+	if !ok {
+		return parseAids(h["last_aids"])
+	}
+	ev := parseEvents(v)
+	if len(ev) > recentSlots {
+		ev = ev[len(ev)-recentSlots:]
+	}
+	out := make([]int64, len(ev))
+	for i, e := range ev {
+		out[i] = e.aid
+	}
+	return out
 }
 
 func parseAids(s string) []int64 {

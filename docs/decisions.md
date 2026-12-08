@@ -92,3 +92,9 @@ idempotent instead of trying to get exactly-once from Redis. See design-question
 - Decision (proposed by me, confirmed by you): the gateway uses `gen:{session}` only if its version >= the session features' version; otherwise (and when the list is missing) co-visitation keeps all 200 slots and the baseline ranker (no gen_rank) is used.
 - Why: measured (Q21), a list one event behind ranks worse than no list: clicks recall@20 0.3833 vs 0.3857 baseline, because the ranker trusts gen_rank.
 - Cost: catches only lists older than Spark's features (~1.3 s behind the event); a list that missed an event neither has written yet still counts as fresh. Exact staleness would need the client's newest seq in the request. Training the ranker on stale lists was not tried.
+
+## 2026-12-08: session history = last 100 events, packed, 7-day TTL (Beijing time)
+
+- Decision (your calls, Q23): Spark keeps the last 100 events per session (aid, type, ts; 13 bytes each, one packed field `ev`); the ranker's history features are computed from them on both sides. A session idle more than 7 days starts over (Spark state timeout, the shared update function and the backfill), and `sess:{sid}` gets a 7-day TTL. Redis eviction policy `volatile-lru` as a safety net.
+- Why: 20 events lose up to -0.0217 orders recall@20 (z -12.2); 100 events show no significant loss. 7-day TTL: 1.8% of requests lose history; ~3.8 GB of sessions at peak (estimate from measured parts) fits.
+- Cost: sessions ~2x bigger per key; rankers retrained; the old 24-hour state timeout was a hidden skew, now fixed but the models and backfills before 12/8 were trained with it.

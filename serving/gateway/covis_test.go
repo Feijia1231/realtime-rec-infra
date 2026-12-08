@@ -128,10 +128,10 @@ func TestGenStatus(t *testing.T) {
 		g         *genList
 		want      string
 	}{
-		{true, true, 10, g, "used"},   // list reflects the session's newest known event
-		{true, true, 9, g, "used"},    // list newer than Spark's features (the usual case)
-		{true, true, 11, g, "stale"},  // list missed an event Spark already has
-		{true, false, -1, g, "used"},  // new session: list exists before Spark wrote features
+		{true, true, 10, g, "used"},  // list reflects the session's newest known event
+		{true, true, 9, g, "used"},   // list newer than Spark's features (the usual case)
+		{true, true, 11, g, "stale"}, // list missed an event Spark already has
+		{true, false, -1, g, "used"}, // new session: list exists before Spark wrote features
 		{true, true, 5, nil, "missing"},
 		{true, true, 5, &genList{version: 10}, "missing"},
 		{false, false, -1, g, "no_session"},

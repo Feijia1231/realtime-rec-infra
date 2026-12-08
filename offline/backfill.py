@@ -126,10 +126,12 @@ def session_rows(s: dict, neighbours: dict, trending: dict[int, list[int]],
     now = hist_ts[-1]  # request time: right after the last history event
 
     # session features with the streaming code, as of the last history event
-    feats, _ = sf.update(sf.SessionState(), list(zip(seq[:k], hist_ts, hist_aid, typ[:k])))
+    st = sf.SessionState()
+    feats, _ = sf.update(st, list(zip(seq[:k], hist_ts, hist_aid, typ[:k])))
 
-    # retrieval as of now (same rules as eval/recall.py and the gateway)
-    recent = unique(reversed(hist_aid[-sf.LAST_N:]))
+    # retrieval as of now (same rules as eval/recall.py and the gateway); after a gap of more
+    # than IDLE_MS the state starts over, as in Spark and Redis (Q23)
+    recent = unique(reversed(st.last_aids))
     acc, hits = covis_scores(recent, neighbours)
     covis = [b for b, _ in sorted(acc.items(), key=lambda x: (-x[1], x[0]))[:N_CANDIDATES]]
     win = now // HOUR_MS * HOUR_MS  # last closed hour, as lastClosedWindowEnd in the gateway
@@ -157,7 +159,8 @@ def session_rows(s: dict, neighbours: dict, trending: dict[int, list[int]],
     last_seen: dict[int, int] = {}
     by_type: dict[int, list[int]] = {}       # aid -> [clicks, carts, orders] in the history
     last_buy: dict[int, int] = {}            # aid -> time of its last cart or order
-    for a, t, ty in zip(hist_aid, hist_ts, typ[:k]):
+    # candidate history features from the last HIST_N events Spark keeps (Q23), not the whole session
+    for a, t, ty in zip(st.hist_aid, st.hist_ts, st.hist_type):
         views[a] = views.get(a, 0) + 1
         last_seen[a] = t
         by_type.setdefault(a, [0, 0, 0])[ty] += 1
@@ -217,6 +220,8 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--split", choices=("train", "eval"), required=True)
     ap.add_argument("--sessions", type=int, default=500_000, help="training sessions (train split)")
+    ap.add_argument("--gen-cache", default="", help="Parquet of the generative lists: read if it exists, "
+                    "else written after generating (generation is the slow part; it uses no rng)")
     ap.add_argument("--seed", type=int, default=7)
     ap.add_argument("--gen-ckpt", default="", help="generative model; empty = no generative channel")
     ap.add_argument("--gen-sid", default="data/semantic_ids/sid.parquet")
@@ -241,9 +246,17 @@ def main() -> None:
         sessions = sessions[:args.limit]
     print(f"{len(sessions):,} sessions loaded, {time.perf_counter() - t0:.0f}s", flush=True)
     gens: list | None = None
-    if args.gen_ckpt:
+    if args.gen_cache and Path(args.gen_cache).exists():
+        c = pl.read_parquet(args.gen_cache)
+        assert c["session_id"].to_list() == [s["session_id"] for s in sessions], "cache is for other sessions"
+        gens = c["gen"].to_list()
+        print(f"generative lists from {args.gen_cache}", flush=True)
+    elif args.gen_ckpt:
         t1 = time.perf_counter()
         gens = gen_click_lists(sessions, args.gen_ckpt, args.gen_sid, args.gen_beam, args.gen_batch, args.gen_stale)
+        if args.gen_cache:
+            pl.DataFrame({"session_id": [s["session_id"] for s in sessions], "gen": gens},
+                         schema={"session_id": pl.Int64, "gen": pl.List(pl.Int64)}).write_parquet(args.gen_cache)
         print(f"generative click lists for {len(gens):,} sessions ({args.gen_ckpt}, {args.gen_sid}): "
               f"{time.perf_counter() - t1:.0f}s, {1000 * (time.perf_counter() - t1) / max(1, len(gens)):.2f} ms/session",
               flush=True)

@@ -41,7 +41,7 @@ from streaming.redis_sink import write_items, write_sessions, write_trending  # 
 
 KAFKA_PKG = "org.apache.spark:spark-sql-kafka-0-10_2.13:4.0.1"
 WATERMARK = "10 minutes"                 # how late (event time) an event may arrive
-SESSION_IDLE_MS = 24 * 3600 * 1000       # drop session state after 24h of event-time inactivity
+SESSION_IDLE_MS = sf.IDLE_MS             # drop session state after 7 days of event-time inactivity (Q23)
 
 EVENT_SCHEMA = T.StructType([
     T.StructField("session_id", T.IntegerType()),
@@ -61,6 +61,7 @@ SESSION_OUT = T.StructType([
     T.StructField("distinct_aids_30m", T.IntegerType()),
     T.StructField("mean_gap_s_30m", T.DoubleType()),
     T.StructField("last_aids", T.StringType()),
+    T.StructField("ev", T.BinaryType()),
     T.StructField("dup_skipped", T.IntegerType()),
 ])
 
@@ -71,6 +72,9 @@ SESSION_STATE = T.StructType([
     T.StructField("rec_type", T.ArrayType(T.IntegerType())),
     T.StructField("rec_aid", T.ArrayType(T.IntegerType())),
     T.StructField("last_aids", T.ArrayType(T.IntegerType())),
+    T.StructField("hist_ts", T.ArrayType(T.LongType())),
+    T.StructField("hist_type", T.ArrayType(T.IntegerType())),
+    T.StructField("hist_aid", T.ArrayType(T.IntegerType())),
 ])
 
 

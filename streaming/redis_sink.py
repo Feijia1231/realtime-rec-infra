@@ -38,8 +38,21 @@ end
 return 0
 """
 
+# last_aids is not written: the gateway takes the last 20 aids from ev (Q23, saves memory)
 SESSION_FIELDS = ("last_ts", "clicks_30m", "carts_30m", "orders_30m",
-                  "distinct_aids_30m", "mean_gap_s_30m", "last_aids")
+                  "distinct_aids_30m", "mean_gap_s_30m", "ev")
+SESSION_TTL_MS = 7 * 24 * 3600 * 1000  # = session_features.IDLE_MS (Q23); wall clock, so replays don't shrink
+
+# As SESSION_CAS, plus the key's TTL on every accepted write (ARGV[2] = ttl ms)
+SESSION_CAS_TTL = """
+local old = tonumber(redis.call('HGET', KEYS[1], 'version') or '-1')
+if tonumber(ARGV[1]) > old then
+  redis.call('HSET', KEYS[1], 'version', ARGV[1], unpack(ARGV, 3))
+  redis.call('PEXPIRE', KEYS[1], ARGV[2])
+  return 1
+end
+return 0
+"""
 ITEM_FIELDS = ("clicks_1h", "carts_1h", "orders_1h")
 
 
@@ -53,7 +66,7 @@ def _flatten(row, names) -> list:
 def write_sessions(rows, client: redis.Redis, chunk: int = 1000) -> tuple[int, int]:
     """rows: iterable of mappings with session_id, version and SESSION_FIELDS.
     Returns (written, skipped_as_stale)."""
-    script = client.register_script(SESSION_CAS)
+    script = client.register_script(SESSION_CAS_TTL)
     written = skipped = 0
     pipe = client.pipeline(transaction=False)
     pending = 0
@@ -67,7 +80,7 @@ def write_sessions(rows, client: redis.Redis, chunk: int = 1000) -> tuple[int, i
 
     for row in rows:
         script(keys=[f"sess:{row['session_id']}"],
-               args=[row["version"], *_flatten(row, SESSION_FIELDS)], client=pipe)
+               args=[row["version"], SESSION_TTL_MS, *_flatten(row, SESSION_FIELDS)], client=pipe)
         pending += 1
         if pending >= chunk:
             flush()

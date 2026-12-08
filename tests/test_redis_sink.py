@@ -21,7 +21,7 @@ def r():
 def sess(version, clicks):
     return {"session_id": 0, "version": version, "last_ts": 1000 * version, "clicks_30m": clicks,
             "carts_30m": 0, "orders_30m": 0, "distinct_aids_30m": 1, "mean_gap_s_30m": -1.0,
-            "last_aids": "1"}
+            "ev": b"\x01\x00\x00\x00\x00" + (1000 * version).to_bytes(8, "little")}
 
 
 def test_session_replay_and_stale_write(r):
@@ -31,6 +31,7 @@ def test_session_replay_and_stale_write(r):
     assert write_sessions([sess(5, 15)], r) == (0, 1)   # older writer: rejected (Q3)
     assert r.hget("sess:0", "clicks_30m") == "20"
     assert r.hget("sess:0", "version") == "6"
+    assert 0 < r.pttl("sess:0") <= 7 * 24 * 3600 * 1000  # Q23: every session key expires
 
 
 def item(win_end, n):
