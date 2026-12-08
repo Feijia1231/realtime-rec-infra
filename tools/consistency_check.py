@@ -29,7 +29,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tools"))
 from failure_drill import fresh, replay, start_job  # noqa: E402
 
-from eval.recall import covis_scores, load_neighbours  # noqa: E402
+from eval.recall import covis_scores, load_neighbours, merge_channels  # noqa: E402
 from offline.backfill import BERLIN, HOUR_MS  # noqa: E402
 from streaming.features import session_features as sf  # noqa: E402
 from streaming.features.item_features import CART_WEIGHT, ORDER_WEIGHT  # noqa: E402
@@ -38,6 +38,8 @@ DB = 3
 GW = ROOT / "serving" / "gateway"
 SCRATCH = ROOT / "logs" / "consistency"
 K = 200  # candidates the dump client asks for (cmd/dump -k default)
+GEN_QUOTA = 100  # gateway -gen-quota default (Q20)
+GEN_KINDS = ("used", "stale", "missing")  # by session_id % 3: which gen:{sid} the check writes
 COUNT_FIELDS = ("clicks_30m", "carts_30m", "orders_30m", "distinct_aids_30m")
 
 
@@ -85,6 +87,33 @@ def main() -> None:
     req = SCRATCH / "requests.txt"
     req.write_text("".join(f"{sid} {ts[-1]}\n" for sid, _, _, ts, _ in sessions))
 
+    # 2b. generative lists (Q21): the consumer is tested on its own; here the gateway's use of
+    # gen:{sid} is. Per session (by id % 3): a list as new as the session (used), one event
+    # older (stale), or none (missing). Beam = half the session's co-visitation candidates
+    # (overlaps get tagged), half random aids, shuffled.
+    nbs = load_neighbours(args.covis, "n", {a for _, _, aid, _, _ in sessions for a in aid})
+    pool = events["aid"].unique().sort().to_numpy()
+    grng = np.random.default_rng(5)
+    import redis as _redis
+    rdb = _redis.Redis(db=DB)
+    beams: dict[int, list[int]] = {}
+    pipe = rdb.pipeline(transaction=False)
+    for sid, seq, aid, ts, typ in sessions:
+        rdb_key = f"gen:{sid}"
+        pipe.delete(rdb_key)
+        kind = GEN_KINDS[sid % 3]
+        if kind == "missing":
+            continue
+        recent = list(dict.fromkeys(reversed(aid[-20:])))
+        acc, _ = covis_scores(recent, nbs)
+        cv = [a for a, _ in sorted(acc.items(), key=lambda x: (-x[1], x[0]))][:64]
+        beam = list(dict.fromkeys(cv + [int(x) for x in grng.choice(pool, 128, replace=False)]))[:128]
+        grng.shuffle(beam)
+        beams[sid] = beam
+        version = seq[-1] if kind == "used" else seq[-1] - 1
+        pipe.hset(rdb_key, mapping={"version": version, "aids": ",".join(map(str, beam)), "beam": 128})
+    pipe.execute()
+
     # 3. the real gateway on db 3
     # Build, then run the binary itself: terminating `go run` kills only the go tool and left
     # the gateway running (an orphan from 12/5 kept :50052, so the next check talked to OLD code).
@@ -109,8 +138,8 @@ def main() -> None:
 
     # 4. offline recomputation and 5. comparison
     windows = {ts[-1] // HOUR_MS * HOUR_MS for _, _, _, ts, _ in sessions}
-    nbs = load_neighbours(args.covis, "n", {a for _, _, aid, _, _ in sessions for a in aid})
     compared_covis = 0
+    compared_gen = {k: 0 for k in GEN_KINDS}
     trend = offline_trending(events, windows)
     mism: dict[str, list] = {}
 
@@ -152,7 +181,7 @@ def main() -> None:
         local = __import__("datetime").datetime.fromtimestamp(now / 1000, tz=BERLIN)
         if r["context"]["hour"] != local.hour or r["context"]["weekday"] != local.isoweekday() % 7:
             bad("context", sid, r["context"], {"hour": local.hour, "weekday": local.isoweekday() % 7})
-        # co-visitation (Q22): same version, same list in the same order, same scores bit for bit
+        # co-visitation (Q22): same version, same scores bit for bit
         recent = list(dict.fromkeys(reversed(off_aids)))
         acc, hits = covis_scores(recent, nbs)
         off_cv = [a for a, _ in sorted(acc.items(), key=lambda x: (-x[1], x[0]))[:200]]
@@ -161,37 +190,44 @@ def main() -> None:
             compared_covis += 1
             if r["covis_version"] != args.covis_version:
                 bad("covis_version", sid, r["covis_version"], args.covis_version)
-            n_recent = sum(1 for c in cands if c["source"] == "SOURCE_RECENT")
-            on_cv = [int(c["aid"]) for c in cands if c["source"] == "SOURCE_COVIS"]
-            off_rest = [a for a in off_cv if a not in set(recent)]
-            if on_cv != off_rest[:max(0, min(len(off_rest), K - n_recent))]:
-                bad("covis_list", sid, on_cv[:10], off_rest[:10])
             for c in cands:
-                if "SOURCE_COVIS" in c["sources"]:
-                    a = int(c["aid"])
-                    if float(c["covis_score"]) != acc.get(a) or int(c["covis_hits"]) != hits.get(a):
-                        bad("covis_score", sid, [a, c["covis_score"], c["covis_hits"]], [a, acc.get(a), hits.get(a)])
-                        break
-        on_cv_set = {int(c["aid"]) for c in cands if c["source"] == "SOURCE_COVIS"}
-        on_tr = [int(c["aid"]) for c in r["candidates"] if c["source"] == "SOURCE_TRENDING"]
+                a = int(c["aid"])
+                if float(c["covis_score"]) != acc.get(a, 0.0) or int(c["covis_hits"]) != hits.get(a, 0):
+                    bad("covis_score", sid, [a, c["covis_score"], c["covis_hits"]], [a, acc.get(a), hits.get(a)])
+                    break
+        # generative list (Q21): status, then the whole candidate list as the offline merge builds it
+        kind = GEN_KINDS[sid % 3]
+        if r["gen_status"] != kind:
+            bad("gen_status", sid, r["gen_status"], kind)
+        compared_gen[kind] += 1
+        beam = beams.get(sid) if kind == "used" else None
         if int(r["trending_win_end"]) != win and off_tr:
             bad("trending_window", sid, r["trending_win_end"], win)
-        # trending order among the candidates that are not recent aids
-        off_tr_rest = [a for a in off_tr if a not in set(off_aids) and a not in on_cv_set]
-        on_tr_rest = on_tr
-        # the response holds k=200 candidates, recent aids first, so only a prefix of trending fits
-        if "trending_missing" not in reasons and on_tr_rest != off_tr_rest[:len(on_tr_rest)]:
-            bad("trending_list", sid, on_tr_rest[:10], off_tr_rest[:10])
+        if "trending_missing" not in reasons:  # else the gateway serves its in-memory fallback list
+            if beam is None:
+                off = merge_channels([recent, off_cv, off_tr], K)
+            else:
+                off = merge_channels([recent, off_cv[:200 - GEN_QUOTA], beam[:GEN_QUOTA], off_tr], K)
+            on = [int(c["aid"]) for c in cands]
+            if on != off:
+                bad("candidates", sid, on[:10], off[:10])
+            rank = {a: i for i, a in enumerate(beam or [])}
+            for c in cands:
+                g = c.get("gen_rank")
+                if (None if g is None else int(g)) != rank.get(int(c["aid"])):
+                    bad("gen_rank", sid, [c["aid"], g], rank.get(int(c["aid"])))
+                    break
 
     report = {"events": args.events, "sessions": len(sessions), "degraded": degraded,
-              "compared_covis": compared_covis,
+              "compared_covis": compared_covis, "compared_gen": compared_gen,
               "compared_trending": sum(1 for *_, ts, _ in sessions if trend.get(ts[-1] // HOUR_MS * HOUR_MS)),
               "redis_failures": len(redis_failures), "redis_failure_examples": redis_failures[:3],
               "mismatches": {f: len(v) for f, v in mism.items()},
               "examples": {f: v[:3] for f, v in mism.items()},
               "seconds": round(time.perf_counter() - t0)}
+    rdb.delete(*[f"gen:{sid}" for sid, *_ in sessions])  # leave db 3 as the stream left it
     Path("logs/consistency_report.json").write_text(json.dumps(report, indent=1, default=str))
-    print(json.dumps({k: report[k] for k in ("events", "sessions", "redis_failures", "degraded", "compared_covis", "compared_trending",
+    print(json.dumps({k: report[k] for k in ("events", "sessions", "redis_failures", "degraded", "compared_covis", "compared_gen", "compared_trending",
                                              "mismatches", "seconds")}))
     sys.exit(1 if mism else 0)
 

@@ -86,7 +86,7 @@ func TestLastClosedWindow(t *testing.T) {
 
 func TestMergeRecentFirstNoDuplicates(t *testing.T) {
 	trend := []*pb.Candidate{{Aid: 333, Source: pb.Source_SOURCE_TRENDING}, {Aid: 7, Source: pb.Source_SOURCE_TRENDING}}
-	got := merge([]int64{101, 205, 333}, nil, trend, 10)
+	got := merge(channels{recent: []int64{101, 205, 333}, trending: trend}, 10)
 	want := []int64{333, 205, 101, 7}
 	if len(got) != len(want) {
 		t.Fatalf("got %d candidates", len(got))
@@ -99,14 +99,14 @@ func TestMergeRecentFirstNoDuplicates(t *testing.T) {
 	if got[0].Source != pb.Source_SOURCE_RECENT {
 		t.Fatal("333 is a recent aid, must be tagged recent")
 	}
-	if n := len(merge([]int64{1, 2, 3}, nil, trend, 2)); n != 2 {
+	if n := len(merge(channels{recent: []int64{1, 2, 3}, trending: trend}, 2)); n != 2 {
 		t.Fatalf("k not respected: %d", n)
 	}
 }
 
 func TestMergeTagsEveryChannel(t *testing.T) {
 	trend := []*pb.Candidate{{Aid: 7, Source: pb.Source_SOURCE_TRENDING, Score: 9}, {Aid: 101, Source: pb.Source_SOURCE_TRENDING, Score: 5}}
-	got := merge([]int64{101, 205}, nil, trend, 2) // k=2: full with recent aids, trending 101 still tags
+	got := merge(channels{recent: []int64{101, 205}, trending: trend}, 2) // k=2: full with recent aids, trending 101 still tags
 	if len(got) != 2 || got[1].Aid != 101 {
 		t.Fatalf("got %v", got)
 	}

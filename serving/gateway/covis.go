@@ -51,8 +51,9 @@ func recencyWeight(i int) float64 {
 }
 
 // covisScores: nbs[i] belongs to recent[i] (nil: the aid has no neighbours). Returns the
-// top nOut by score, ties by smaller aid.
-func covisScores(recent []int64, nbs []*neighbours, nOut int) []covisCand {
+// top nOut by score, ties by smaller aid, and every scored aid (ranker features use the
+// score of any candidate, whichever channel brought it: offline/backfill.py).
+func covisScores(recent []int64, nbs []*neighbours, nOut int) ([]covisCand, map[int64]*covisCand) {
 	acc := map[int64]*covisCand{}
 	for i := range recent {
 		nb := nbs[i]
@@ -90,7 +91,7 @@ func covisScores(recent []int64, nbs []*neighbours, nOut int) []covisCand {
 	if len(out) > nOut {
 		out = out[:nOut]
 	}
-	return out
+	return out, acc
 }
 
 func unpackNeighbours(v string) *neighbours {
@@ -145,24 +146,24 @@ func (c *covisStore) currentVersion(ctx context.Context) (string, error) {
 	return nv, nil
 }
 
-// get: candidates for the session's last_aids, the version used, and a degradation reason
-// ("" if none). On any failure the request goes on without co-visitation.
-func (c *covisStore) get(ctx context.Context, lastAids []int64) ([]covisCand, string, string) {
+// get: candidates for the session's last_aids, all scores, the version used, and a
+// degradation reason ("" if none). On any failure the request goes on without co-visitation.
+func (c *covisStore) get(ctx context.Context, lastAids []int64) ([]covisCand, map[int64]*covisCand, string, string) {
 	recent := uniqueNewestFirst(lastAids)
 	if len(recent) == 0 {
-		return nil, "", ""
+		return nil, nil, "", ""
 	}
 	ok, gen := c.br.allow()
 	if !ok {
-		return nil, "", "covis_breaker_open"
+		return nil, nil, "", "covis_breaker_open"
 	}
 	ver, err := c.currentVersion(ctx)
 	if err != nil {
 		c.br.record(gen, isFailure(err))
 		if errors.Is(err, errNoCovisVersion) {
-			return nil, "", "covis_missing_version"
+			return nil, nil, "", "covis_missing_version"
 		}
-		return nil, "", "covis_" + redisErrKind(err)
+		return nil, nil, "", "covis_" + redisErrKind(err)
 	}
 	keys := make([]string, len(recent))
 	for i, a := range recent {
@@ -173,7 +174,7 @@ func (c *covisStore) get(ctx context.Context, lastAids []int64) ([]covisCand, st
 	observeRedis("mget", t0, err)
 	c.br.record(gen, isFailure(err))
 	if err != nil {
-		return nil, ver, "covis_" + redisErrKind(err)
+		return nil, nil, ver, "covis_" + redisErrKind(err)
 	}
 	nbs := make([]*neighbours, len(recent))
 	for i, v := range vals {
@@ -181,5 +182,6 @@ func (c *covisStore) get(ctx context.Context, lastAids []int64) ([]covisCand, st
 			nbs[i] = unpackNeighbours(s)
 		}
 	}
-	return covisScores(recent, nbs, c.nOut), ver, ""
+	list, all := covisScores(recent, nbs, c.nOut)
+	return list, all, ver, ""
 }

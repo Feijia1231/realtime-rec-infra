@@ -28,6 +28,7 @@ const (
 	Source_SOURCE_RECENT      Source = 1 // the session's own recent aids, most recent first
 	Source_SOURCE_TRENDING    Source = 2 // site-wide top items of the last closed hour
 	Source_SOURCE_COVIS       Source = 3 // neighbours of the session's recent aids (Q10, Q22)
+	Source_SOURCE_GEN         Source = 4 // generative model's list for the session, precomputed (Q21)
 )
 
 // Enum value maps for Source.
@@ -37,12 +38,14 @@ var (
 		1: "SOURCE_RECENT",
 		2: "SOURCE_TRENDING",
 		3: "SOURCE_COVIS",
+		4: "SOURCE_GEN",
 	}
 	Source_value = map[string]int32{
 		"SOURCE_UNSPECIFIED": 0,
 		"SOURCE_RECENT":      1,
 		"SOURCE_TRENDING":    2,
 		"SOURCE_COVIS":       3,
+		"SOURCE_GEN":         4,
 	}
 )
 
@@ -146,8 +149,11 @@ type Candidate struct {
 	Sources []Source `protobuf:"varint,4,rep,packed,name=sources,proto3,enum=rec.v1.Source" json:"sources,omitempty"`
 	// Co-visitation (Q22): summed, normalised, recency-weighted neighbour score and how many
 	// of the session's recent aids point to this aid. 0 if co-visitation did not retrieve it.
-	CovisScore    float64 `protobuf:"fixed64,5,opt,name=covis_score,json=covisScore,proto3" json:"covis_score,omitempty"`
-	CovisHits     int32   `protobuf:"varint,6,opt,name=covis_hits,json=covisHits,proto3" json:"covis_hits,omitempty"`
+	CovisScore float64 `protobuf:"fixed64,5,opt,name=covis_score,json=covisScore,proto3" json:"covis_score,omitempty"`
+	CovisHits  int32   `protobuf:"varint,6,opt,name=covis_hits,json=covisHits,proto3" json:"covis_hits,omitempty"`
+	// Rank in the session's generative beam (0 = best, Q20/Q21), whichever channel brought the
+	// candidate; absent when the aid is not in the beam or no list was used (LightGBM: missing).
+	GenRank       *int32 `protobuf:"varint,7,opt,name=gen_rank,json=genRank,proto3,oneof" json:"gen_rank,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -220,6 +226,13 @@ func (x *Candidate) GetCovisScore() float64 {
 func (x *Candidate) GetCovisHits() int32 {
 	if x != nil {
 		return x.CovisHits
+	}
+	return 0
+}
+
+func (x *Candidate) GetGenRank() int32 {
+	if x != nil && x.GenRank != nil {
+		return *x.GenRank
 	}
 	return 0
 }
@@ -404,8 +417,12 @@ type RecommendResponse struct {
 	Degraded        bool                   `protobuf:"varint,6,opt,name=degraded,proto3" json:"degraded,omitempty"`
 	DegradedReasons []string               `protobuf:"bytes,7,rep,name=degraded_reasons,json=degradedReasons,proto3" json:"degraded_reasons,omitempty"`
 	CovisVersion    string                 `protobuf:"bytes,8,opt,name=covis_version,json=covisVersion,proto3" json:"covis_version,omitempty"` // co-visitation table version used ("" if none, Q22)
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// Generative list (Q21): "used", "missing" (no list yet), "stale" (older than the session
+	// features), "no_session" (session unusable), "error". Not "used" -> baseline merge and ranker.
+	GenStatus     string `protobuf:"bytes,9,opt,name=gen_status,json=genStatus,proto3" json:"gen_status,omitempty"`
+	GenVersion    int64  `protobuf:"varint,10,opt,name=gen_version,json=genVersion,proto3" json:"gen_version,omitempty"` // newest event seq the list reflects (-1 if none)
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *RecommendResponse) Reset() {
@@ -494,6 +511,20 @@ func (x *RecommendResponse) GetCovisVersion() string {
 	return ""
 }
 
+func (x *RecommendResponse) GetGenStatus() string {
+	if x != nil {
+		return x.GenStatus
+	}
+	return ""
+}
+
+func (x *RecommendResponse) GetGenVersion() int64 {
+	if x != nil {
+		return x.GenVersion
+	}
+	return 0
+}
+
 var File_rec_proto protoreflect.FileDescriptor
 
 const file_rec_proto_rawDesc = "" +
@@ -504,7 +535,7 @@ const file_rec_proto_rawDesc = "" +
 	"session_id\x18\x01 \x01(\x03R\tsessionId\x12\x1d\n" +
 	"\n" +
 	"request_ts\x18\x02 \x01(\x03R\trequestTs\x12\f\n" +
-	"\x01k\x18\x03 \x01(\x05R\x01k\"\xc5\x01\n" +
+	"\x01k\x18\x03 \x01(\x05R\x01k\"\xf2\x01\n" +
 	"\tCandidate\x12\x10\n" +
 	"\x03aid\x18\x01 \x01(\x03R\x03aid\x12&\n" +
 	"\x06source\x18\x02 \x01(\x0e2\x0e.rec.v1.SourceR\x06source\x12\x14\n" +
@@ -513,7 +544,9 @@ const file_rec_proto_rawDesc = "" +
 	"\vcovis_score\x18\x05 \x01(\x01R\n" +
 	"covisScore\x12\x1d\n" +
 	"\n" +
-	"covis_hits\x18\x06 \x01(\x05R\tcovisHits\"\x9d\x02\n" +
+	"covis_hits\x18\x06 \x01(\x05R\tcovisHits\x12\x1e\n" +
+	"\bgen_rank\x18\a \x01(\x05H\x00R\agenRank\x88\x01\x01B\v\n" +
+	"\t_gen_rank\"\x9d\x02\n" +
 	"\x0fSessionFeatures\x12\x14\n" +
 	"\x05found\x18\x01 \x01(\bR\x05found\x12\x12\n" +
 	"\x04idle\x18\x02 \x01(\bR\x04idle\x12\x17\n" +
@@ -530,7 +563,7 @@ const file_rec_proto_rawDesc = "" +
 	"\x04hour\x18\x01 \x01(\x05R\x04hour\x12\x18\n" +
 	"\aweekday\x18\x02 \x01(\x05R\aweekday\x12\x1d\n" +
 	"\n" +
-	"is_weekend\x18\x03 \x01(\bR\tisWeekend\"\xd9\x02\n" +
+	"is_weekend\x18\x03 \x01(\bR\tisWeekend\"\x99\x03\n" +
 	"\x11RecommendResponse\x121\n" +
 	"\n" +
 	"candidates\x18\x01 \x03(\v2\x11.rec.v1.CandidateR\n" +
@@ -541,12 +574,19 @@ const file_rec_proto_rawDesc = "" +
 	"\x10trending_win_end\x18\x05 \x01(\x03R\x0etrendingWinEnd\x12\x1a\n" +
 	"\bdegraded\x18\x06 \x01(\bR\bdegraded\x12)\n" +
 	"\x10degraded_reasons\x18\a \x03(\tR\x0fdegradedReasons\x12#\n" +
-	"\rcovis_version\x18\b \x01(\tR\fcovisVersion*Z\n" +
+	"\rcovis_version\x18\b \x01(\tR\fcovisVersion\x12\x1d\n" +
+	"\n" +
+	"gen_status\x18\t \x01(\tR\tgenStatus\x12\x1f\n" +
+	"\vgen_version\x18\n" +
+	" \x01(\x03R\n" +
+	"genVersion*j\n" +
 	"\x06Source\x12\x16\n" +
 	"\x12SOURCE_UNSPECIFIED\x10\x00\x12\x11\n" +
 	"\rSOURCE_RECENT\x10\x01\x12\x13\n" +
 	"\x0fSOURCE_TRENDING\x10\x02\x12\x10\n" +
-	"\fSOURCE_COVIS\x10\x032O\n" +
+	"\fSOURCE_COVIS\x10\x03\x12\x0e\n" +
+	"\n" +
+	"SOURCE_GEN\x10\x042O\n" +
 	"\vRecommender\x12@\n" +
 	"\tRecommend\x12\x18.rec.v1.RecommendRequest\x1a\x19.rec.v1.RecommendResponseB@Z>github.com/Feijia1231/realtime-rec-infra/serving/gateway/recpbb\x06proto3"
 
@@ -592,6 +632,7 @@ func file_rec_proto_init() {
 	if File_rec_proto != nil {
 		return
 	}
+	file_rec_proto_msgTypes[1].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{

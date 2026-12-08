@@ -75,47 +75,70 @@ func lastClosedWindowEnd(nowMs int64) int64 {
 	return nowMs / hourMs * hourMs
 }
 
-// merge: recent aids first (most recent first), then co-visitation (best first), then
-// trending; no duplicates, at most k (eval/recall.py merge_channels). An aid found by
-// several channels is listed once, tagged with all of them (Sources) and their scores.
-func merge(recent []int64, covis []covisCand, trending []*pb.Candidate, k int) []*pb.Candidate {
+// channels feeding one request, in merge priority order (eval/recall.py merge_channels,
+// offline/backfill.py session_rows).
+type channels struct {
+	recent   []int64         // last_aids, oldest first (merged most recent first)
+	covis    []covisCand     // best first, already cut to its slots
+	gen      []int64         // best first, already cut to the quota
+	trending []*pb.Candidate // shared with the trending cache: read only
+}
+
+// merge: recent, co-visitation, generative, trending; no duplicates, at most k. An aid found
+// by several channels is listed once, tagged with all of them (Sources); every list is
+// scanned to the end so overlaps are tagged even after the response is full.
+func merge(ch channels, k int) []*pb.Candidate {
 	out := make([]*pb.Candidate, 0, k)
 	byAid := make(map[int64]*pb.Candidate, k)
-	for i := len(recent) - 1; i >= 0 && len(out) < k; i-- { // last_aids is oldest first
-		if byAid[recent[i]] == nil {
-			c := &pb.Candidate{Aid: recent[i], Source: pb.Source_SOURCE_RECENT,
-				Sources: []pb.Source{pb.Source_SOURCE_RECENT}}
-			byAid[c.Aid] = c
-			out = append(out, c)
-		}
-	}
-	for _, v := range covis { // keep scanning after out is full: overlaps still get tagged
-		if c := byAid[v.aid]; c != nil {
-			c.Sources = append(c.Sources, pb.Source_SOURCE_COVIS)
-			c.CovisScore, c.CovisHits = v.score, v.hits
-			continue
-		}
-		if len(out) < k {
-			c := &pb.Candidate{Aid: v.aid, Source: pb.Source_SOURCE_COVIS,
-				Sources: []pb.Source{pb.Source_SOURCE_COVIS}, CovisScore: v.score, CovisHits: v.hits}
-			byAid[c.Aid] = c
-			out = append(out, c)
-		}
-	}
-	for _, t := range trending {
-		if c := byAid[t.Aid]; c != nil {
-			if c.Source != pb.Source_SOURCE_TRENDING && !hasSource(c, pb.Source_SOURCE_TRENDING) {
-				c.Sources = append(c.Sources, pb.Source_SOURCE_TRENDING)
-				c.Score = t.Score
+	add := func(aid int64, src pb.Source) *pb.Candidate {
+		if c := byAid[aid]; c != nil {
+			if !hasSource(c, src) {
+				c.Sources = append(c.Sources, src)
 			}
-			continue
+			return c
 		}
-		if len(out) < k {
-			byAid[t.Aid] = t // shared with the cache: never modified, only read
-			out = append(out, t)
+		if len(out) >= k {
+			return nil
+		}
+		c := &pb.Candidate{Aid: aid, Source: src, Sources: []pb.Source{src}}
+		byAid[aid] = c
+		out = append(out, c)
+		return c
+	}
+	for i := len(ch.recent) - 1; i >= 0; i-- {
+		add(ch.recent[i], pb.Source_SOURCE_RECENT)
+	}
+	for _, v := range ch.covis {
+		add(v.aid, pb.Source_SOURCE_COVIS)
+	}
+	for _, a := range ch.gen {
+		add(a, pb.Source_SOURCE_GEN)
+	}
+	for _, t := range ch.trending { // a new Candidate: the cached one is never modified
+		if c := add(t.Aid, pb.Source_SOURCE_TRENDING); c != nil && c.Score == 0 {
+			c.Score = t.Score
 		}
 	}
 	return out
+}
+
+// annotate sets the per-candidate scores the ranker needs, whichever channel brought the
+// candidate: co-visitation score / hits (0 if unscored) and rank in the generative beam.
+func annotate(cands []*pb.Candidate, covis map[int64]*covisCand, beam []int64) {
+	rank := make(map[int64]int32, len(beam))
+	for i, a := range beam {
+		if _, dup := rank[a]; !dup {
+			rank[a] = int32(i)
+		}
+	}
+	for _, c := range cands {
+		if v := covis[c.Aid]; v != nil {
+			c.CovisScore, c.CovisHits = v.score, v.hits
+		}
+		if r, ok := rank[c.Aid]; ok {
+			c.GenRank = &r
+		}
+	}
 }
 
 func hasSource(c *pb.Candidate, s pb.Source) bool {

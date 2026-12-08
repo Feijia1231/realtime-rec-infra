@@ -1,0 +1,17 @@
+{
+ "events": 2000000,
+ "sessions": 2000,
+ "degraded": 184,
+ "compared_covis": 1999,
+ "compared_gen": {
+  "used": 652,
+  "stale": 666,
+  "missing": 682
+ },
+ "compared_trending": 1816,
+ "redis_failures": 0,
+ "redis_failure_examples": [],
+ "mismatches": {},
+ "examples": {},
+ "seconds": 11
+}

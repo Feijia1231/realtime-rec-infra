@@ -29,6 +29,9 @@ message Candidate {
   // of the session's recent aids point to this aid. 0 if co-visitation did not retrieve it.
   double covis_score = 5;
   int32 covis_hits = 6;
+  // Rank in the session's generative beam (0 = best, Q20/Q21), whichever channel brought the
+  // candidate; absent when the aid is not in the beam or no list was used (LightGBM: missing).
+  optional int32 gen_rank = 7;
 }
 
 enum Source {
@@ -36,6 +39,7 @@ enum Source {
   SOURCE_RECENT = 1;    // the session's own recent aids, most recent first
   SOURCE_TRENDING = 2;  // site-wide top items of the last closed hour
   SOURCE_COVIS = 3;     // neighbours of the session's recent aids (Q10, Q22)
+  SOURCE_GEN = 4;       // generative model's list for the session, precomputed (Q21)
 }
 
 // Features as the gateway used them, after the staleness rules.
@@ -67,4 +71,8 @@ message RecommendResponse {
   bool degraded = 6;
   repeated string degraded_reasons = 7;
   string covis_version = 8;      // co-visitation table version used ("" if none, Q22)
+  // Generative list (Q21): "used", "missing" (no list yet), "stale" (older than the session
+  // features), "no_session" (session unusable), "error". Not "used" -> baseline merge and ranker.
+  string gen_status = 9;
+  int64 gen_version = 10;        // newest event seq the list reflects (-1 if none)
 }

@@ -12,6 +12,9 @@ import (
 )
 
 var (
+	genRequests = promauto.NewCounterVec(prometheus.CounterOpts{
+		Name: "gateway_gen_requests_total", Help: "Requests by generative list status (used / missing / stale / no_session / error), Q21.",
+	}, []string{"status"})
 	requests = promauto.NewCounterVec(prometheus.CounterOpts{
 		Name: "gateway_requests_total", Help: "Recommend requests by outcome (ok / degraded).",
 	}, []string{"outcome"})

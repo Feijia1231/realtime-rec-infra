@@ -40,6 +40,7 @@ func main() {
 	minIdle := flag.Int("redis-min-idle", 64, "Redis connections to open at startup and keep idle")
 	covisN := flag.Int("covis-n", 200, "co-visitation candidates per request (Q20: 200 - quota)")
 	covisRefresh := flag.Duration("covis-refresh", 5*time.Second, "re-read covis:current after this (Q22)")
+	genQuota := flag.Int("gen-quota", 100, "generative candidates per request when the list is used (Q20)")
 	brRatio := flag.Float64("breaker-ratio", 0.5, "open the Redis breaker when this share of calls fails ...")
 	brMinCalls := flag.Int("breaker-min-calls", 20, "... over at least this many calls ...")
 	brWindow := flag.Duration("breaker-window", time.Second, "... in this window")
@@ -61,8 +62,8 @@ func main() {
 		log.Printf("redis breaker %s -> %s", from, to)
 	}
 	s := &server{rdb: rdb, br: br, trending: newTrendingCache(rdb, br, *trendingN, *trendingTTL, *redisTimeout),
-		covis:        &covisStore{rdb: rdb, br: br, refresh: *covisRefresh, nOut: *covisN},
-		redisTimeout: *redisTimeout, defaultK: *k}
+		covis:    &covisStore{rdb: rdb, br: br, refresh: *covisRefresh, nOut: *covisN},
+		genQuota: *genQuota, redisTimeout: *redisTimeout, defaultK: *k}
 
 	lis, err := net.Listen("tcp", *addr)
 	if err != nil {
