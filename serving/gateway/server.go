@@ -15,6 +15,7 @@ type server struct {
 	rdb          *redis.Client
 	br           *breaker // shared with the trending cache: one Redis, one health state
 	trending     *trendingCache
+	covis        *covisStore
 	redisTimeout time.Duration // one budget for all Redis calls of a request
 	defaultK     int
 }
@@ -70,7 +71,13 @@ func (s *server) Recommend(ctx context.Context, req *pb.RecommendRequest) (*pb.R
 		sessions.WithLabelValues(state).Inc()
 	}
 
-	// 2. Trending of the last closed hour; in-memory fallback inside the cache.
+	// 2. Co-visitation neighbours of the recent aids (Q22); without it: recent + trending.
+	cv, covisVer, covisReason := s.covis.get(rctx, sess.LastAids)
+	if covisReason != "" {
+		reasons = append(reasons, covisReason)
+	}
+
+	// 3. Trending of the last closed hour; in-memory fallback inside the cache.
 	win := lastClosedWindowEnd(now)
 	trend, from, reason := s.trending.get(rctx, win)
 	if reason != "" {
@@ -78,11 +85,12 @@ func (s *server) Recommend(ctx context.Context, req *pb.RecommendRequest) (*pb.R
 	}
 
 	resp := &pb.RecommendResponse{
-		Candidates:      merge(sess.LastAids, trend, k),
+		Candidates:      merge(sess.LastAids, cv, trend, k),
 		Session:         sess,
 		Context:         contextFeatures(now),
 		NowTs:           now,
 		TrendingWinEnd:  from,
+		CovisVersion:    covisVer,
 		Degraded:        len(reasons) > 0,
 		DegradedReasons: reasons,
 	}

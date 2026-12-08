@@ -1,0 +1,19 @@
+{
+ "keys": 100000,
+ "neighbours": 1936514,
+ "bin": {
+  "bytes_per_key": 260.4,
+  "fetch_us_per_key": 1.65,
+  "full_table_gb_estimate": 0.47
+ },
+ "text": {
+  "bytes_per_key": 266.1,
+  "fetch_us_per_key": 1.55,
+  "full_table_gb_estimate": 0.48
+ },
+ "hash": {
+  "bytes_per_key": 229.7,
+  "fetch_us_per_key": 27.19,
+  "full_table_gb_estimate": 0.42
+ }
+}

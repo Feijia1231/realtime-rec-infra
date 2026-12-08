@@ -27,6 +27,7 @@ const (
 	Source_SOURCE_UNSPECIFIED Source = 0
 	Source_SOURCE_RECENT      Source = 1 // the session's own recent aids, most recent first
 	Source_SOURCE_TRENDING    Source = 2 // site-wide top items of the last closed hour
+	Source_SOURCE_COVIS       Source = 3 // neighbours of the session's recent aids (Q10, Q22)
 )
 
 // Enum value maps for Source.
@@ -35,11 +36,13 @@ var (
 		0: "SOURCE_UNSPECIFIED",
 		1: "SOURCE_RECENT",
 		2: "SOURCE_TRENDING",
+		3: "SOURCE_COVIS",
 	}
 	Source_value = map[string]int32{
 		"SOURCE_UNSPECIFIED": 0,
 		"SOURCE_RECENT":      1,
 		"SOURCE_TRENDING":    2,
+		"SOURCE_COVIS":       3,
 	}
 )
 
@@ -140,7 +143,11 @@ type Candidate struct {
 	Score  float64                `protobuf:"fixed64,3,opt,name=score,proto3" json:"score,omitempty"` // trending score if trending retrieved it, else 0
 	// Every channel that retrieved this aid (source is the first). Per-channel evaluation
 	// needs all of them: an aid found by recent AND trending is a hit for both.
-	Sources       []Source `protobuf:"varint,4,rep,packed,name=sources,proto3,enum=rec.v1.Source" json:"sources,omitempty"`
+	Sources []Source `protobuf:"varint,4,rep,packed,name=sources,proto3,enum=rec.v1.Source" json:"sources,omitempty"`
+	// Co-visitation (Q22): summed, normalised, recency-weighted neighbour score and how many
+	// of the session's recent aids point to this aid. 0 if co-visitation did not retrieve it.
+	CovisScore    float64 `protobuf:"fixed64,5,opt,name=covis_score,json=covisScore,proto3" json:"covis_score,omitempty"`
+	CovisHits     int32   `protobuf:"varint,6,opt,name=covis_hits,json=covisHits,proto3" json:"covis_hits,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -201,6 +208,20 @@ func (x *Candidate) GetSources() []Source {
 		return x.Sources
 	}
 	return nil
+}
+
+func (x *Candidate) GetCovisScore() float64 {
+	if x != nil {
+		return x.CovisScore
+	}
+	return 0
+}
+
+func (x *Candidate) GetCovisHits() int32 {
+	if x != nil {
+		return x.CovisHits
+	}
+	return 0
 }
 
 // Features as the gateway used them, after the staleness rules.
@@ -382,6 +403,7 @@ type RecommendResponse struct {
 	TrendingWinEnd  int64                  `protobuf:"varint,5,opt,name=trending_win_end,json=trendingWinEnd,proto3" json:"trending_win_end,omitempty"` // which hourly window trending came from
 	Degraded        bool                   `protobuf:"varint,6,opt,name=degraded,proto3" json:"degraded,omitempty"`
 	DegradedReasons []string               `protobuf:"bytes,7,rep,name=degraded_reasons,json=degradedReasons,proto3" json:"degraded_reasons,omitempty"`
+	CovisVersion    string                 `protobuf:"bytes,8,opt,name=covis_version,json=covisVersion,proto3" json:"covis_version,omitempty"` // co-visitation table version used ("" if none, Q22)
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }
@@ -465,6 +487,13 @@ func (x *RecommendResponse) GetDegradedReasons() []string {
 	return nil
 }
 
+func (x *RecommendResponse) GetCovisVersion() string {
+	if x != nil {
+		return x.CovisVersion
+	}
+	return ""
+}
+
 var File_rec_proto protoreflect.FileDescriptor
 
 const file_rec_proto_rawDesc = "" +
@@ -475,12 +504,16 @@ const file_rec_proto_rawDesc = "" +
 	"session_id\x18\x01 \x01(\x03R\tsessionId\x12\x1d\n" +
 	"\n" +
 	"request_ts\x18\x02 \x01(\x03R\trequestTs\x12\f\n" +
-	"\x01k\x18\x03 \x01(\x05R\x01k\"\x85\x01\n" +
+	"\x01k\x18\x03 \x01(\x05R\x01k\"\xc5\x01\n" +
 	"\tCandidate\x12\x10\n" +
 	"\x03aid\x18\x01 \x01(\x03R\x03aid\x12&\n" +
 	"\x06source\x18\x02 \x01(\x0e2\x0e.rec.v1.SourceR\x06source\x12\x14\n" +
 	"\x05score\x18\x03 \x01(\x01R\x05score\x12(\n" +
-	"\asources\x18\x04 \x03(\x0e2\x0e.rec.v1.SourceR\asources\"\x9d\x02\n" +
+	"\asources\x18\x04 \x03(\x0e2\x0e.rec.v1.SourceR\asources\x12\x1f\n" +
+	"\vcovis_score\x18\x05 \x01(\x01R\n" +
+	"covisScore\x12\x1d\n" +
+	"\n" +
+	"covis_hits\x18\x06 \x01(\x05R\tcovisHits\"\x9d\x02\n" +
 	"\x0fSessionFeatures\x12\x14\n" +
 	"\x05found\x18\x01 \x01(\bR\x05found\x12\x12\n" +
 	"\x04idle\x18\x02 \x01(\bR\x04idle\x12\x17\n" +
@@ -497,7 +530,7 @@ const file_rec_proto_rawDesc = "" +
 	"\x04hour\x18\x01 \x01(\x05R\x04hour\x12\x18\n" +
 	"\aweekday\x18\x02 \x01(\x05R\aweekday\x12\x1d\n" +
 	"\n" +
-	"is_weekend\x18\x03 \x01(\bR\tisWeekend\"\xb4\x02\n" +
+	"is_weekend\x18\x03 \x01(\bR\tisWeekend\"\xd9\x02\n" +
 	"\x11RecommendResponse\x121\n" +
 	"\n" +
 	"candidates\x18\x01 \x03(\v2\x11.rec.v1.CandidateR\n" +
@@ -507,11 +540,13 @@ const file_rec_proto_rawDesc = "" +
 	"\x06now_ts\x18\x04 \x01(\x03R\x05nowTs\x12(\n" +
 	"\x10trending_win_end\x18\x05 \x01(\x03R\x0etrendingWinEnd\x12\x1a\n" +
 	"\bdegraded\x18\x06 \x01(\bR\bdegraded\x12)\n" +
-	"\x10degraded_reasons\x18\a \x03(\tR\x0fdegradedReasons*H\n" +
+	"\x10degraded_reasons\x18\a \x03(\tR\x0fdegradedReasons\x12#\n" +
+	"\rcovis_version\x18\b \x01(\tR\fcovisVersion*Z\n" +
 	"\x06Source\x12\x16\n" +
 	"\x12SOURCE_UNSPECIFIED\x10\x00\x12\x11\n" +
 	"\rSOURCE_RECENT\x10\x01\x12\x13\n" +
-	"\x0fSOURCE_TRENDING\x10\x022O\n" +
+	"\x0fSOURCE_TRENDING\x10\x02\x12\x10\n" +
+	"\fSOURCE_COVIS\x10\x032O\n" +
 	"\vRecommender\x12@\n" +
 	"\tRecommend\x12\x18.rec.v1.RecommendRequest\x1a\x19.rec.v1.RecommendResponseB@Z>github.com/Feijia1231/realtime-rec-infra/serving/gateway/recpbb\x06proto3"
 

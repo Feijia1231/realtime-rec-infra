@@ -1,4 +1,4 @@
-// Command gateway is the minimal recommendation gateway: session + trending retrieval
+// Command gateway is the recommendation gateway: session, co-visitation and trending retrieval
 // from Redis, request-time context features, fallbacks and Prometheus metrics.
 //
 //	go run . -redis-addr localhost:6379
@@ -38,6 +38,8 @@ func main() {
 	// through Docker Desktop's port forwarding took p50 12.6 ms (60 of 64 over 10 ms), so a cold
 	// pool fails, never grows, and keeps failing. Open them up front.
 	minIdle := flag.Int("redis-min-idle", 64, "Redis connections to open at startup and keep idle")
+	covisN := flag.Int("covis-n", 200, "co-visitation candidates per request (Q20: 200 - quota)")
+	covisRefresh := flag.Duration("covis-refresh", 5*time.Second, "re-read covis:current after this (Q22)")
 	brRatio := flag.Float64("breaker-ratio", 0.5, "open the Redis breaker when this share of calls fails ...")
 	brMinCalls := flag.Int("breaker-min-calls", 20, "... over at least this many calls ...")
 	brWindow := flag.Duration("breaker-window", time.Second, "... in this window")
@@ -59,6 +61,7 @@ func main() {
 		log.Printf("redis breaker %s -> %s", from, to)
 	}
 	s := &server{rdb: rdb, br: br, trending: newTrendingCache(rdb, br, *trendingN, *trendingTTL, *redisTimeout),
+		covis:        &covisStore{rdb: rdb, br: br, refresh: *covisRefresh, nOut: *covisN},
 		redisTimeout: *redisTimeout, defaultK: *k}
 
 	lis, err := net.Listen("tcp", *addr)

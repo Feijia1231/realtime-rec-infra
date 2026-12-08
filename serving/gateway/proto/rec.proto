@@ -25,12 +25,17 @@ message Candidate {
   // Every channel that retrieved this aid (source is the first). Per-channel evaluation
   // needs all of them: an aid found by recent AND trending is a hit for both.
   repeated Source sources = 4;
+  // Co-visitation (Q22): summed, normalised, recency-weighted neighbour score and how many
+  // of the session's recent aids point to this aid. 0 if co-visitation did not retrieve it.
+  double covis_score = 5;
+  int32 covis_hits = 6;
 }
 
 enum Source {
   SOURCE_UNSPECIFIED = 0;
   SOURCE_RECENT = 1;    // the session's own recent aids, most recent first
   SOURCE_TRENDING = 2;  // site-wide top items of the last closed hour
+  SOURCE_COVIS = 3;     // neighbours of the session's recent aids (Q10, Q22)
 }
 
 // Features as the gateway used them, after the staleness rules.
@@ -61,4 +66,5 @@ message RecommendResponse {
   int64 trending_win_end = 5;    // which hourly window trending came from
   bool degraded = 6;
   repeated string degraded_reasons = 7;
+  string covis_version = 8;      // co-visitation table version used ("" if none, Q22)
 }

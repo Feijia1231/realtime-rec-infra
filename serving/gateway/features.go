@@ -75,9 +75,10 @@ func lastClosedWindowEnd(nowMs int64) int64 {
 	return nowMs / hourMs * hourMs
 }
 
-// merge: recent aids first (most recent first), then trending, no duplicates, at most k.
-// An aid found by both channels is listed once, tagged with both (Sources).
-func merge(recent []int64, trending []*pb.Candidate, k int) []*pb.Candidate {
+// merge: recent aids first (most recent first), then co-visitation (best first), then
+// trending; no duplicates, at most k (eval/recall.py merge_channels). An aid found by
+// several channels is listed once, tagged with all of them (Sources) and their scores.
+func merge(recent []int64, covis []covisCand, trending []*pb.Candidate, k int) []*pb.Candidate {
 	out := make([]*pb.Candidate, 0, k)
 	byAid := make(map[int64]*pb.Candidate, k)
 	for i := len(recent) - 1; i >= 0 && len(out) < k; i-- { // last_aids is oldest first
@@ -88,9 +89,22 @@ func merge(recent []int64, trending []*pb.Candidate, k int) []*pb.Candidate {
 			out = append(out, c)
 		}
 	}
-	for _, t := range trending { // keep scanning after out is full: overlaps still get tagged
+	for _, v := range covis { // keep scanning after out is full: overlaps still get tagged
+		if c := byAid[v.aid]; c != nil {
+			c.Sources = append(c.Sources, pb.Source_SOURCE_COVIS)
+			c.CovisScore, c.CovisHits = v.score, v.hits
+			continue
+		}
+		if len(out) < k {
+			c := &pb.Candidate{Aid: v.aid, Source: pb.Source_SOURCE_COVIS,
+				Sources: []pb.Source{pb.Source_SOURCE_COVIS}, CovisScore: v.score, CovisHits: v.hits}
+			byAid[c.Aid] = c
+			out = append(out, c)
+		}
+	}
+	for _, t := range trending {
 		if c := byAid[t.Aid]; c != nil {
-			if c.Source == pb.Source_SOURCE_RECENT && len(c.Sources) == 1 {
+			if c.Source != pb.Source_SOURCE_TRENDING && !hasSource(c, pb.Source_SOURCE_TRENDING) {
 				c.Sources = append(c.Sources, pb.Source_SOURCE_TRENDING)
 				c.Score = t.Score
 			}
@@ -102,6 +116,15 @@ func merge(recent []int64, trending []*pb.Candidate, k int) []*pb.Candidate {
 		}
 	}
 	return out
+}
+
+func hasSource(c *pb.Candidate, s pb.Source) bool {
+	for _, x := range c.Sources {
+		if x == s {
+			return true
+		}
+	}
+	return false
 }
 
 func parseAids(s string) []int64 {

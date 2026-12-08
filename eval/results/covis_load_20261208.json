@@ -1,0 +1,12 @@
+{
+ "version": "20261208",
+ "keys": 1820491,
+ "neighbours": 35292587,
+ "write_seconds": 14,
+ "redis_bytes_grown": 496785088,
+ "bytes_per_key": 272.9,
+ "sample_mismatches": 0,
+ "previous": null,
+ "deleted_version": null,
+ "deleted_keys": 0
+}

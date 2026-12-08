@@ -623,3 +623,42 @@ Open (to discuss):
 2. Beam: by the rule above ("largest beam whose throughput covers the peak with headroom") none covers 900/s on one Mac. Proposed: beam 64 (online as fast as 32, costs -0.0006 / -0.0005 / -0.0034 vs 128) and handle the peak by more consumers (8 partitions allow 8). Not decided.
 3. Restart gap: static group membership (`group.instance.id`) lets a restarted consumer take its partitions back at once; or a shorter session timeout. Not measured.
 
+
+## Q22. Co-visitation in the gateway (status: built and measured 2026-12-08 Beijing time)
+
+The table the evaluation uses (`covis_top20.parquet`, by = n): 1,820,491 items with neighbours, at most 20 each, 35,292,587 rows. Raw payload at 4 + 4 bytes per neighbour is ~282 MB (arithmetic from the row count, not a measured memory size). Per request: the session's recent aids (unique, most recent first, at most 20), each one's neighbour scores divided by its best neighbour's score, times a recency weight (1.0 for the newest, falling linearly to 0.1 for the 20th), summed; sorted by score, ties by smaller aid (Q10).
+
+- Q: where does the table live: Redis (one key per item, MGET up to 20 per request), in the gateway's memory, or a separate service?
+  - Your answer: Redis, one key per item.
+  - Why (added): the gateway stays stateless and every replica shares one copy (in memory, every replica would load ~282 MB and start slowly, which hurts rolling updates); one MGET is one Redis round trip. Cost: co-visitation fails together with Redis, but the breaker already degrades the request to trending then.
+  - Still open: value format (comma text, hash, packed binary): measure memory and parse time.
+- Q: the table is recomputed offline daily. How to switch to the new one so no request mixes old and new neighbours, and how to roll back?
+  - Your answer: not sure.
+  - Explained: write the new table under versioned keys (`covis:{version}:{aid}`) while the old one keeps serving; after it is all written and checked, flip one pointer key (`covis:current`), which is atomic. The gateway reads the pointer (cached a few seconds) and uses one version for all keys of a request. Rollback = point back to the previous version; keep it ~2 days, then delete.
+  - Follow-up: during the switch Redis holds both versions (memory x2). Your answer: not acceptable. Options: overwrite in place key by key (no extra memory; a request may mix versions while the import runs, recommendations barely change but the consistency check would not match in that window), or write only keys whose neighbours changed (same mixing). Agreed: measure the table's real Redis memory first; if two copies fit, keep versioned keys + pointer (clean, can roll back); if not, overwrite in place.
+  - Follow-up: with the pointer cached a few seconds, replicas may serve different versions for a few seconds. Your answer: a problem; replicas need a timestamp to tell them apart. Correction: not a correctness problem (each request uses one version and is self-consistent, like old and new code side by side during a rolling deploy), but it must be visible: every response / log line records the table version used, so A/B analysis and the consistency check know which table a request saw.
+- Q: Go and Python both add floats. Can the consistency check require the same list in the same order?
+  - Your answer: yes, exactly the same order.
+  - Agreed, with conditions: float addition is deterministic, so the same float64 operations in the same order give identical bits. Go must add in recent order (newest first), compute `rw * sc / top` in that order, use float64 throughout, and break ties by smaller aid. Then any mismatch is a bug, not rounding.
+
+### Q22 results (measured 2026-12-08)
+
+Value format, 100,000 keys written to a scratch db (`tools/load_covis.py measure`; the sample is the 100,000 smallest aids, 1,936,514 neighbours):
+
+| format | bytes per key in Redis | client fetch, us per key (Python) |
+|---|---|---|
+| packed binary (int32 aid, uint32 count) | 260.4 | 1.65 (MGET) |
+| comma text "aid:count" | 266.1 | 1.55 (MGET) |
+| hash (aid -> count) | 229.7 | 27.19 (pipelined HGETALL) |
+
+- Chosen: packed binary. Same memory as text within 2%; fixed 8 bytes per neighbour, so Go parses it without string handling and the count comes back exactly. The hash is 12% smaller but needs one HGETALL per key instead of one MGET for all.
+- Full table, db 0: 1,820,491 keys, 35,292,587 neighbours, Redis grew 454,842,024 bytes (249.8 per key), 2,000 sampled keys equal to the Parquet table, then the pointer flipped. Write 24 s.
+- Two versions during a switch: ~0.91 GB. Redis was at 4.92 GB in a container limited to 7.65 GiB, so both fit: by the rule agreed above, keep versioned keys + pointer.
+
+Consistency check (`tools/consistency_check.py --skip-stream`, 2,000,000 events, 2,000 sessions, gateway on db 3 with the same table version):
+- 1,999 sessions compared for co-visitation: same version, the same candidates in the same order, and `covis_score` / `covis_hits` equal bit for bit to `eval/recall.py covis_scores`. 0 mismatches in any field (session features, context, trending, co-visitation); 0 Redis failures.
+- Found on the way: the first run reported 1,998 mismatches. An orphan gateway from the 12/5 run was still listening on :50052, because terminating `go run` kills only the go tool, not the binary it started; the check had queried 3-day-old code. The check now builds the binary, runs it directly and refuses to start if the port is taken.
+- Found by a unit test: Go folds constant expressions exactly, so the Go constant `1.0-0.9` is 0.1, while Python's float64 `1.0 - 0.9` is 0.09999999999999998. The gateway's runtime arithmetic matches Python; only a test that wrote the expected value as a Go constant was wrong. Also guarded: Go may fuse `a*b + c` into one FMA instruction on arm64 (one rounding instead of two); explicit `float64(...)` conversions in the scoring loop prevent it.
+
+Not done yet: gateway latency with the extra MGET (load test, later today); rollback drill (`tools/load_covis.py rollback`) not exercised.
+
