@@ -670,3 +670,36 @@ Not done yet: gateway latency with the extra MGET (load test, later today); roll
 - Consistency check: gen:{sid} written by the check for 2,000 sessions, a third each used / stale (version one event behind) / missing. Result: gen_status right for all 2,000 (652 / 666 / 682); the whole candidate list equal to the offline merge (`merge_channels`) in content and order wherever trending was available; gen_rank and covis scores equal on every candidate; 0 mismatches. Negative control: with the Python side set to quota 50, the check reports 584 candidate-list mismatches, so it does catch a wrong merge.
 - Not covered: real lists from the consumer in this check (the consumer is tested on its own, Q21); ranker parity (step 3). Found for step 3: the ranker's `views` and `session_len` use the full session history offline, but the gateway only has the last 20 aids and 30-minute counts: a feature gap to resolve before ranking in the gateway.
 
+
+## Q23. Ranking in the gateway: the history-feature gap (status: measuring 2026-12-08 Beijing time)
+
+The rankers use 27 features (baseline 26, without gen_rank). Checked against what the gateway has:
+- Available and partly checked equal (Q22, Q21 in the gateway): hour, weekday, the five 30-minute session counts, in_recent, recent_rank, covis_score / covis_hits, src_*, trend_rank, gen_rank.
+- session_len: no gap after all. seq is the 0-based position in the session (checked on all sessions: min seq = 0, max seq = n - 1), so online it is `sess.version + 1`.
+- Gap: views, secs_since_view, n_clicked / n_carted / n_ordered, secs_since_buy are computed offline from the whole session history; the gateway has only the last 20 aids, without types or times.
+- Gap (later): clicks_1h / carts_1h / orders_1h / trend_score of the last closed hour; `item:{aid}` keeps only the newest window, which during an hour is the open one.
+
+How we discussed it (a method for any design question): goal and constraints -> options -> what each option makes worse -> can a cheap measurement decide?
+- Q: offline uses the whole history, online only the last 20 events. What happens?
+  - Your answer: the same feature is computed differently in training and serving, so the model sees inputs unlike its training data and gets worse (training-serving skew). Correct.
+- Options: (1) bring serving up to training: Spark keeps more per session (per-aid counts, times, types); (2) bring training down to serving: compute these features from the last 20 events offline too, retrain.
+- Q: main cost of each? Your answers: (1) more Spark state and Redis memory (long sessions have hundreds of events) and Spark code changes; (2) the model loses older history, recall may drop by an unknown amount. Correct.
+- Q: decide how? Your answer: look at the result. Option (2)'s cost is cheap to measure (recompute the six features on the existing backfill files, retrain, paired comparison); option (1)'s only after building it. Rule: if the drop is not significant (paired z < 2), take (2); if it is clear, build (1).
+  - Even with (2), the gateway needs the type and time of the last 20 events, not only the aids: a fixed-size addition to `sess:{sid}`.
+
+Measurement (`offline/window_features.py`, `tools/q23_window.sh`): rewrites the six features from the last 20 events before each request on `train` / `eval` / `train_gen` / `eval_gen`; candidates, labels and gen_rank unchanged. Self-check: with an unlimited window it reproduces the backfill exactly (0 rows differ). On the way: Polars' `x / 1000` differed from Python's by up to 2.3e-10 on 0.5% of rows (it likely multiplies by 0.001), so the division is done in numpy.
+
+### Q23 results (measured 2026-12-08)
+
+Paired comparison vs the rankers trained on whole-history features (diff in recall@20, z; |z| > 2 = real):
+
+| history window | arm | clicks | carts | orders |
+|---|---|---|---|---|
+| 20 events | baseline | -0.0007 (z -2.4) | -0.0035 (-5.6) | -0.0097 (-8.3) |
+| 20 events | B (gen) | -0.0021 (-7.7) | -0.0054 (-7.6) | -0.0217 (-12.2) |
+| 50 events | B (gen) | -0.0001 (-0.3) | -0.0015 (-3.2) | -0.0033 (-4.5) |
+| 100 events | B (gen) | -0.0002 (-1.2) | -0.0005 (-1.3) | -0.0001 (-0.2) |
+
+- 20 events: a clear drop; for orders on arm B (-0.0217) it is as large as the whole generative gain (+0.0214, Q20). Only ~1% of candidate rows change, but they are the items the session saw long ago and came back to: exactly the signal for carts and orders.
+- 100 events: no significant drop on any target. Share of sessions longer than 20 / 50 / 100 / 200 events: 19.2% / 7.4% / 2.8% / 0.7%.
+- By the rule agreed above the 20-event version is out. The measurement opens a middle option: Spark keeps the last 100 events (aid, type, ts) per session, a fixed bound instead of unbounded per-aid statistics, and the features are computed from them on both sides. Not decided yet.

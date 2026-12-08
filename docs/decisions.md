@@ -86,3 +86,9 @@ idempotent instead of trying to get exactly-once from Redis. See design-question
 - Decision: clicks list only fills a quota of q = 100 of the 200 candidates (taken from co-visitation); feature gen_rank = rank in the 128-beam, null when absent; arms baseline / A (candidates) / B (candidates + gen_rank); paired standard error, real if z > 2. The training side (week-3 samples) uses semantic ids, data and model from weeks 1-2 only; evaluation uses the weeks 1-3 ones.
 - Why: one backfill and unchanged pipeline; the rank is comparable across the two models where log-probabilities are not; weeks 1-2 avoids week-3 answers leaking into the codes, which would make the ranker over-trust gen_rank.
 - Cost: carts / orders rankers get click-oriented generative candidates; rank loses confidence information; a second semantic id table and model to keep paired (`semantic_ids_w12` with `gen_w12`).
+
+## 2026-12-08: stale generative list falls back to the baseline (Beijing time)
+
+- Decision (proposed by me, confirmed by you): the gateway uses `gen:{session}` only if its version >= the session features' version; otherwise (and when the list is missing) co-visitation keeps all 200 slots and the baseline ranker (no gen_rank) is used.
+- Why: measured (Q21), a list one event behind ranks worse than no list: clicks recall@20 0.3833 vs 0.3857 baseline, because the ranker trusts gen_rank.
+- Cost: catches only lists older than Spark's features (~1.3 s behind the event); a list that missed an event neither has written yet still counts as fresh. Exact staleness would need the client's newest seq in the request. Training the ranker on stale lists was not tried.
