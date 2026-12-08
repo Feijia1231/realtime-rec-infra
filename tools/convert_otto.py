@@ -39,8 +39,6 @@ def parse_chunk(lines: list[bytes]) -> pl.DataFrame:
         .unnest("events")
         .rename({"session": "session_id"})
         .with_columns(
-            # position of the event inside its session; (session_id, seq) is a
-            # stable event id that is identical on every replay
             seq=pl.int_range(pl.len(), dtype=pl.UInt16).over("session_id"),
         )
         .select(
