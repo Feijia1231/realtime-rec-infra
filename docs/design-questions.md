@@ -714,3 +714,13 @@ Paired comparison vs the rankers trained on whole-history features (diff in reca
   - Your answer: 7 days. Fits (container limit 7.65 GiB), and only 1.8% of requests lose history.
 - Found while building it: Spark already dropped session state after 24 h of event-time inactivity (`SESSION_IDLE_MS`), so a session resumed after a day started from empty history in Redis, while the backfill used the whole history: a training-serving skew the consistency check could not see (its 2M-event replay covers a few hours). Now one rule in the shared pure function (`session_features.update`): an event more than 7 days after the previous one starts from an empty state (seq keeps counting, so session_len is still version + 1); Spark's state timeout uses the same constant. Boundary cases can still differ by the watermark delay (10 min) around exactly 7 days.
 - TTL is wall clock (`PEXPIRE`, 7 d, on every accepted write); Spark's timeout is event time. In production they agree; in a replay (2022 events in hours) Redis keys don't expire, so a full 4-week replay with the new format would need ~8.2 GB (12.77M x 640.8, estimate) and must not be run into db 0 as is.
+
+## Q24. The last closed hour's item counts in the gateway (status: decided and built 2026-12-08 Beijing time)
+
+The rankers use clicks_1h / carts_1h / orders_1h / trend_score of each candidate in the last closed hour (offline: `item_hourly` at win_end = request hour). Online `item:{aid}` held only the newest window: at 10:20 Spark is already counting 10:00-11:00 and has overwritten 9:00-10:00.
+- Q: options: (A) one key per window `item:{aid}:{win_end}` with a 2-hour TTL; (B) `item:{aid}` keeps the newest window and the one before; (C) read `trending:{win_end}` (only the top 1,000 per hour, and only the weighted score).
+  - Your answer: B.
+  - Condition (added): the gateway chooses by win_end, never by position. An item with no events since 9:00 still has 9:00-10:00 as its newest window at 10:20: that is the right one, in the "newest" fields. An item quiet since 8:00 has neither window = 10:00 and reads as 0 (as offline: no row for that hour).
+- Built: `ITEM_CAS` keeps (win_end, n, counts) and (p_win_end, p_n, p_counts). A newer window moves the newest into p_*; a late update of the older window updates p_* if its n is not smaller; anything older than both is rejected (tests in `tests/test_redis_sink.py`).
+- Known small skew: offline uses the hour's final counts; online, events up to the 10-minute watermark can still add to the closed hour shortly after it ends.
+- Gateway read: to do with the ranker (step C): one pipelined HMGET per candidate.

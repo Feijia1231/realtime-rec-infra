@@ -3,7 +3,8 @@
 Every write is a full value (HSET, never HINCRBY) plus a version, applied by a
 Lua script so read-compare-write is atomic:
     sess:{session_id}  written only if version (last seq) > stored version
-    item:{aid}         written only if (win_end, n) >= stored (win_end, n)
+    item:{aid}         two windows (Q24): the newest (win_end, n, counts) and the one before
+                       (p_win_end, p_n, p_counts); each moves only forward, as (win_end, n)
     trending:{win_end} sorted set aid -> score, ZADD GT (a score only goes up),
                        trimmed to the top TRENDING_KEEP per window
 A replayed batch therefore rewrites the same values, and an older writer
@@ -27,12 +28,32 @@ end
 return 0
 """
 
+# Q24: keep the newest window and the one before it, so the gateway can read the last CLOSED
+# hour while Spark already counts the open one. Which is which is decided by win_end, never by
+# position: an item quiet since the last hour still has that hour as its newest window.
+# ARGV: win_end, n, then the ITEM_FIELDS values (no names) in order.
 ITEM_CAS = """
-local w = tonumber(redis.call('HGET', KEYS[1], 'win_end') or '-1')
-local n = tonumber(redis.call('HGET', KEYS[1], 'n') or '-1')
+local h = redis.call('HMGET', KEYS[1], 'win_end', 'n', 'p_win_end', 'p_n',
+                     'clicks_1h', 'carts_1h', 'orders_1h')
+local w, n = tonumber(h[1] or '-1'), tonumber(h[2] or '-1')
+local pw, pn = tonumber(h[3] or '-1'), tonumber(h[4] or '-1')
 local nw, nn = tonumber(ARGV[1]), tonumber(ARGV[2])
-if nw > w or (nw == w and nn >= n) then
-  redis.call('HSET', KEYS[1], 'win_end', ARGV[1], 'n', ARGV[2], unpack(ARGV, 3))
+local function set_cur()
+  redis.call('HSET', KEYS[1], 'win_end', ARGV[1], 'n', ARGV[2],
+             'clicks_1h', ARGV[3], 'carts_1h', ARGV[4], 'orders_1h', ARGV[5])
+end
+local function set_prev(a, b, c1, c2, c3)
+  redis.call('HSET', KEYS[1], 'p_win_end', a, 'p_n', b, 'p_clicks_1h', c1, 'p_carts_1h', c2, 'p_orders_1h', c3)
+end
+if nw > w then
+  if w >= 0 then set_prev(h[1], h[2], h[5], h[6], h[7]) end  -- the newest becomes the one before
+  set_cur()
+  return 1
+elseif nw == w then
+  if nn >= n then set_cur() return 1 end
+  return 0
+elseif nw > pw or (nw == pw and nn >= pn) then
+  set_prev(ARGV[1], ARGV[2], ARGV[3], ARGV[4], ARGV[5])  -- a late update of an older window
   return 1
 end
 return 0
@@ -105,7 +126,7 @@ def write_items(rows, client: redis.Redis, chunk: int = 1000) -> tuple[int, int]
 
     for row in rows:
         script(keys=[f"item:{row['aid']}"],
-               args=[row["win_end"], row["n"], *_flatten(row, ITEM_FIELDS)], client=pipe)
+               args=[row["win_end"], row["n"], *(row[f] for f in ITEM_FIELDS)], client=pipe)
         pending += 1
         if pending >= chunk:
             flush()

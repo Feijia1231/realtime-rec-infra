@@ -24,7 +24,7 @@ HOUR_MS = 3_600_000
 
 def check(events: int, redis_db: int, parquet: Path) -> dict:
     df = pl.scan_parquet(parquet).head(events).collect()
-    r = redis.Redis(db=redis_db, decode_responses=True)
+    r = redis.Redis(db=redis_db)  # bytes: ev is binary (Q23)
 
     # sessions
     expected = {}
@@ -41,8 +41,14 @@ def check(events: int, redis_db: int, parquet: Path) -> dict:
     sess_bad = []
     for s, g in zip(sids, got):
         for k, v in expected[s].items():
-            gv = g.get(k)
-            ok = gv is not None and (str(v) == gv or (isinstance(v, float) and abs(float(gv) - v) < 1e-6))
+            if k == "last_aids":
+                continue  # not written since Q23: the gateway takes it from ev
+            gv = g.get(k.encode())
+            if k == "ev":  # packed bytes (Q23): exact
+                ok = gv == v
+            else:
+                gv = None if gv is None else gv.decode()
+                ok = gv is not None and (str(v) == gv or (isinstance(v, float) and abs(float(gv) - v) < 1e-6))
             if not ok:
                 sess_bad.append((s, k, v, gv))
                 break
@@ -61,7 +67,7 @@ def check(events: int, redis_db: int, parquet: Path) -> dict:
         pipe = r.pipeline(transaction=False)
         for row in rows[i:i + 10_000]:
             pipe.hmget(f"item:{row['aid']}", "win_end", "n", "clicks_1h", "carts_1h", "orders_1h")
-        got += pipe.execute()
+        got += [[None if x is None else x.decode() for x in g] for g in pipe.execute()]
     item_bad = [
         (row, g) for row, g in zip(rows, got)
         if [str(row[k]) for k in ("win_end", "n", "clicks", "carts", "orders")] != g

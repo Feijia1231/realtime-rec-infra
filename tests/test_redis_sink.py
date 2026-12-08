@@ -42,9 +42,15 @@ def test_item_window_grows_then_moves_on(r):
     write_items([item(3600, 3)], r)
     write_items([item(3600, 5)], r)          # same window, more events: accepted
     assert write_items([item(3600, 3)], r) == (0, 1)   # stale partial value: rejected
-    write_items([item(7200, 1)], r)          # next window: accepted even though n is smaller
-    assert write_items([item(3600, 9)], r) == (0, 1)   # old window: rejected
+    write_items([item(7200, 1)], r)          # next window: accepted even though n is smaller ...
     assert r.hget("item:7", "win_end") == "7200" and r.hget("item:7", "n") == "1"
+    assert r.hget("item:7", "p_win_end") == "3600" and r.hget("item:7", "p_clicks_1h") == "5"  # ... old one kept (Q24)
+    assert write_items([item(3600, 9)], r) == (1, 0)   # late event for the previous window: updates it
+    assert r.hget("item:7", "p_n") == "9" and r.hget("item:7", "n") == "1"
+    assert write_items([item(3600, 4)], r) == (0, 1)   # stale partial value of it: rejected
+    write_items([item(10800, 2)], r)         # third window: the previous one is now 7200
+    assert r.hget("item:7", "p_win_end") == "7200"
+    assert write_items([item(3600, 20)], r) == (0, 1)  # older than both: rejected
 
 
 def counts(aid, win_end, clicks, carts=0, orders=0):
