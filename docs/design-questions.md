@@ -785,3 +785,9 @@ Open, not built:
 - Cheaper item reads: 200 HMGETs of 8 fields per request is the largest Redis cost. Options: keep last hour's counts for candidates in a gateway-side cache refreshed per hour (they only change once an hour, Q24), or only the fields of the window in use. The in-process cache would remove the stage entirely; it needs memory for all items with counts in the last hour.
 - A larger Redis budget for the ranking path (e.g. 20 ms) would trade latency for fewer degraded responses; not measured.
 - Measuring beyond c=16 needs the client on another machine (as in Q11).
+
+## Q27. CI (status: decided 2026-12-08 Beijing time, moved up from 12/9)
+
+- Q: what runs when? Q: models in the image or mounted? Q: what does Trivy block? Your answer to all three: "as a normal open-source project". What that means here, and why: decisions.md (2026-12-08, CI).
+- Note on the second question: tomorrow's rollout switches *versions*; with models mounted, a version is (image tag, model dir), so a bad model can roll back without rebuilding, and a bad image without retraining.
+- Local timing before writing CI: Python tests 38 passed in 3.5 s, Go tests 1.6 s; the time in CI is dependency installation (torch, pyspark), so pip is cached.
