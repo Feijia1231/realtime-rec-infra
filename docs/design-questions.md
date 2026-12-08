@@ -761,3 +761,27 @@ Re-backfill with the 100-event history and the 7-day reset (`tools/q23_hist100.s
 - Arm B loses 0.0032 on orders; the 100-event window alone cost 0.0001 (not significant), so most of it is likely the 7-day reset or retraining variance; not separated.
 - The baseline gains on clicks (+0.0039): not explained yet (the reset changes recent / co-visitation for resumed sessions; retraining also differs).
 - The gateway now loads `baseh100` / `genBh100` by default; consistency check rerun with them: 2,312 ranked sessions, 0 mismatches (2 requests hit a Redis timeout: availability, not consistency).
+
+## Q26. Gateway load test with co-visitation, generative list and ranking (status: measured 2026-12-08 Beijing time)
+
+Setup (`tools/gateway_load.py`, results `eval/results/gateway_load.json`): db3 (2M events streamed with the new Spark job, covis table loaded), 20,000 sessions sampled from them, half given a fresh generative list (128 aids, version = last seq), request time just after the last event, k = 200, client and gateway on the same 14-core Mac, Redis in Docker. Each gateway start is followed by a 3,000-request warm-up that is not measured. Stage times come from the new `gateway_stage_seconds{stage}` histogram; its buckets double (0.05, 0.1, 0.2, 0.4, 0.8, 1.6, 3.2, 6.4, 12.8 ms), so server-side numbers below are bucket upper bounds, not exact quantiles. Client numbers are exact.
+
+| ranking | c | req/s | client p50 / p99 | degraded | server p50 / p99 (<=) | items p50 / p99 (<=) | rank p50 / p99 (<=) |
+|---|---|---|---|---|---|---|---|
+| on | 1 | 278 | 3.2 / 4.7 ms | 0 | 3.2 / 6.4 ms | 1.6 / 3.2 ms | 1.6 / 3.2 ms |
+| on | 4 | 1,038 | 3.3 / 5.8 ms | 0 | 3.2 / 6.4 ms | 0.8 / 3.2 ms | 3.2 / 3.2 ms |
+| on | 16 | 2,197 | 7.0 / 11.5 ms | 642 (3.2%, all `rank_items_timeout`) | 12.8 / 12.8 ms | 3.2 / 6.4 ms | 3.2 / 6.4 ms |
+| on | 64 | (31,768) | 1.3 / 11.3 ms | 19,993 (~100%) | | | |
+| off | 16 | 5,329 | 1.3 / 2.3 ms | 0 | 1.6 / 3.2 ms | - | - |
+| off | 64 | (7,824) | 1.4 / 3.7 ms | 20,000 (100%) | | | |
+
+- The ranker arm follows the generative status as designed: e.g. c=4: 10,110 `gen` (status used) and 9,890 `base` (status missing), no stale or error.
+- Ranking costs about 3 ms per request at low load: two new stages of roughly equal size, reading 200 item hashes (one pipelined round trip, 8 fields each) and scoring 200 candidates x 3 models in Go. The Q25 estimate (~2 ms for scoring) was the right order.
+- The limit is the 10 ms Redis budget, not CPU: at c=16 the item read is the stage that times out (642 requests fall back to merge order, marked degraded, as designed in Q25). At c=64, with or without ranking, enough calls pass 10 ms that the breaker opens and almost every request is served from the fallback; those req/s are fast failures, not capacity, so they are in brackets.
+- Compared with Q11 (recent + trending only, c=64: 41,312 req/s, p99 3.0 ms, 0 degraded): the chain is now session + generative list (one pipeline), a covis MGET of up to 20 keys (~260 bytes each), and with ranking 200 item hashes. Without ranking the healthy point dropped to c=16 / 5,329 req/s; with ranking to c=4-16 / 1,000-2,200 req/s on this laptop. What fails first is the Redis budget (timeouts), so Redis round trips look like the bound; gateway CPU was not measured in this run.
+- Four of the six runs had one request of ~2.06 s (client max at c=1 and c=4 with ranking, c=16 and c=64 without); cause not investigated; it does not show in p99.
+
+Open, not built:
+- Cheaper item reads: 200 HMGETs of 8 fields per request is the largest Redis cost. Options: keep last hour's counts for candidates in a gateway-side cache refreshed per hour (they only change once an hour, Q24), or only the fields of the window in use. The in-process cache would remove the stage entirely; it needs memory for all items with counts in the last hour.
+- A larger Redis budget for the ranking path (e.g. 20 ms) would trade latency for fewer degraded responses; not measured.
+- Measuring beyond c=16 needs the client on another machine (as in Q11).

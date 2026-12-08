@@ -87,6 +87,8 @@ func (s *server) Recommend(ctx context.Context, req *pb.RecommendRequest) (*pb.R
 		sessions.WithLabelValues(state).Inc()
 	}
 
+	stage("session", t0)
+
 	// 2. Generative list (Q21): used only if it is at least as new as the session features.
 	gl := parseGen(gh)
 	sessVersion := int64(-1)
@@ -111,7 +113,9 @@ func (s *server) Recommend(ctx context.Context, req *pb.RecommendRequest) (*pb.R
 	}
 
 	// 3. Co-visitation neighbours of the recent aids (Q22); without it: recent + trending.
+	tc := time.Now()
 	cvTop, covisAll, covisVer, covisReason := s.covis.get(rctx, sess.LastAids)
+	stage("covis", tc)
 	cv := cvTop
 	if len(cv) > covisSlots {
 		cv = cv[:covisSlots]
@@ -122,7 +126,9 @@ func (s *server) Recommend(ctx context.Context, req *pb.RecommendRequest) (*pb.R
 
 	// 4. Trending of the last closed hour; in-memory fallback inside the cache.
 	win := lastClosedWindowEnd(now)
+	tt := time.Now()
 	trend, from, reason := s.trending.get(rctx, win)
+	stage("trending", tt)
 	if reason != "" {
 		reasons = append(reasons, reason)
 	}
@@ -150,7 +156,9 @@ func (s *server) Recommend(ctx context.Context, req *pb.RecommendRequest) (*pb.R
 	case sess.Found && !hasEv:
 		reasons = append(reasons, "rank_no_history") // key written before Q23
 	default:
+		ti := time.Now()
 		items, ierr := s.readItemCounts(rctx, cands, win)
+		stage("items", ti)
 		if ierr != nil {
 			reasons = append(reasons, ierr.Error())
 			break
@@ -160,7 +168,9 @@ func (s *server) Recommend(ctx context.Context, req *pb.RecommendRequest) (*pb.R
 			sessionLen = sessVersion + 1 // seq is the 0-based position in the session (Q23)
 		}
 		in := newRankInput(now, sessionLen, win, sess, parseEvents(evRaw), cvTop, trend)
+		tr := time.Now()
 		ranked = rs.rank(in, ctxF, cands, items, s.rankTop, req.DebugFeatures)
+		stage("rank", tr) // features + 3 models x all candidates
 		ranker = "base"
 		if rs == s.rankGen {
 			ranker = "gen"

@@ -12,6 +12,10 @@ import (
 )
 
 var (
+	stageSeconds = promauto.NewHistogramVec(prometheus.HistogramOpts{
+		Name: "gateway_stage_seconds", Help: "Recommend latency by stage (session / covis / trending / items / rank).",
+		Buckets: prometheus.ExponentialBuckets(0.00005, 2, 16), // 50 us .. ~1.6 s
+	}, []string{"stage"})
 	rankRequests = promauto.NewCounterVec(prometheus.CounterOpts{
 		Name: "gateway_rank_requests_total", Help: "Requests by ranker used (gen / base / none), Q25.",
 	}, []string{"ranker"})
@@ -79,4 +83,8 @@ func isNetTimeout(err error) bool {
 func isFailure(err error) bool {
 	k := redisErrKind(err)
 	return k == "timeout" || k == "error"
+}
+
+func stage(name string, t0 time.Time) {
+	stageSeconds.WithLabelValues(name).Observe(time.Since(t0).Seconds())
 }

@@ -1,0 +1,340 @@
+{
+ "sessions": 20000,
+ "with_gen_list": 10000,
+ "request_time": "2022-08-01T09:56:25Z",
+ "runs": [
+  {
+   "ranking": true,
+   "c": 1,
+   "client": {
+    "n": "5000",
+    "c": "1",
+    "throughput": "278",
+    "degraded": "0",
+    "p50": "3.171625ms",
+    "p95": "4.108875ms",
+    "p99": "4.66175ms",
+    "max": "2.064330333s"
+   },
+   "server_request": {
+    "n": 5000,
+    "p50_le_ms": 3.2,
+    "p99_le_ms": 6.4
+   },
+   "stages": {
+    "session": {
+     "n": 5000,
+     "p50_le_ms": 0.4,
+     "p99_le_ms": 0.8
+    },
+    "covis": {
+     "n": 5000,
+     "p50_le_ms": 0.4,
+     "p99_le_ms": 0.8
+    },
+    "trending": {
+     "n": 5000,
+     "p50_le_ms": 0.05,
+     "p99_le_ms": 0.05
+    },
+    "items": {
+     "n": 5000,
+     "p50_le_ms": 1.6,
+     "p99_le_ms": 3.2
+    },
+    "rank": {
+     "n": 5000,
+     "p50_le_ms": 1.6,
+     "p99_le_ms": 3.2
+    }
+   },
+   "ranker": {
+    "ranker=\"base\"": 2456,
+    "ranker=\"gen\"": 2544
+   },
+   "gen_status": {
+    "status=\"missing\"": 2456,
+    "status=\"used\"": 2544
+   },
+   "degraded": {}
+  },
+  {
+   "ranking": true,
+   "c": 4,
+   "client": {
+    "n": "20000",
+    "c": "4",
+    "throughput": "1038",
+    "degraded": "0",
+    "p50": "3.334666ms",
+    "p95": "4.823375ms",
+    "p99": "5.834875ms",
+    "max": "2.066096458s"
+   },
+   "server_request": {
+    "n": 20000,
+    "p50_le_ms": 3.2,
+    "p99_le_ms": 6.4
+   },
+   "stages": {
+    "session": {
+     "n": 20000,
+     "p50_le_ms": 0.4,
+     "p99_le_ms": 3.2
+    },
+    "covis": {
+     "n": 20000,
+     "p50_le_ms": 0.4,
+     "p99_le_ms": 3.2
+    },
+    "trending": {
+     "n": 20000,
+     "p50_le_ms": 0.05,
+     "p99_le_ms": 0.05
+    },
+    "items": {
+     "n": 20000,
+     "p50_le_ms": 0.8,
+     "p99_le_ms": 3.2
+    },
+    "rank": {
+     "n": 20000,
+     "p50_le_ms": 3.2,
+     "p99_le_ms": 3.2
+    }
+   },
+   "ranker": {
+    "ranker=\"base\"": 9890,
+    "ranker=\"gen\"": 10110
+   },
+   "gen_status": {
+    "status=\"missing\"": 9890,
+    "status=\"used\"": 10110
+   },
+   "degraded": {}
+  },
+  {
+   "ranking": true,
+   "c": 16,
+   "client": {
+    "n": "20000",
+    "c": "16",
+    "throughput": "2197",
+    "degraded": "642",
+    "p50": "7.019583ms",
+    "p95": "10.239292ms",
+    "p99": "11.467125ms",
+    "max": "34.39275ms"
+   },
+   "server_request": {
+    "n": 20000,
+    "p50_le_ms": 12.8,
+    "p99_le_ms": 12.8
+   },
+   "stages": {
+    "session": {
+     "n": 20000,
+     "p50_le_ms": 1.6,
+     "p99_le_ms": 12.8
+    },
+    "covis": {
+     "n": 20000,
+     "p50_le_ms": 1.6,
+     "p99_le_ms": 3.2
+    },
+    "trending": {
+     "n": 20000,
+     "p50_le_ms": 0.05,
+     "p99_le_ms": 0.05
+    },
+    "items": {
+     "n": 20000,
+     "p50_le_ms": 3.2,
+     "p99_le_ms": 6.4
+    },
+    "rank": {
+     "n": 19358,
+     "p50_le_ms": 3.2,
+     "p99_le_ms": 6.4
+    }
+   },
+   "ranker": {
+    "ranker=\"base\"": 9717,
+    "ranker=\"gen\"": 9641,
+    "ranker=\"none\"": 642
+   },
+   "gen_status": {
+    "status=\"error\"": 16,
+    "status=\"missing\"": 10021,
+    "status=\"used\"": 9963
+   },
+   "degraded": {
+    "reason=\"covis_timeout\"": 94,
+    "reason=\"rank_items_timeout\"": 642,
+    "reason=\"session_timeout\"": 16
+   }
+  },
+  {
+   "ranking": true,
+   "c": 64,
+   "client": {
+    "n": "20000",
+    "c": "64",
+    "throughput": "31768",
+    "degraded": "19993",
+    "p50": "1.341667ms",
+    "p95": "10.307375ms",
+    "p99": "11.324875ms",
+    "max": "34.359667ms"
+   },
+   "server_request": {
+    "n": 20000,
+    "p50_le_ms": 0.1,
+    "p99_le_ms": 12.8
+   },
+   "stages": {
+    "session": {
+     "n": 20000,
+     "p50_le_ms": 0.05,
+     "p99_le_ms": 12.8
+    },
+    "covis": {
+     "n": 20000,
+     "p50_le_ms": 0.05,
+     "p99_le_ms": 0.05
+    },
+    "trending": {
+     "n": 20000,
+     "p50_le_ms": 0.05,
+     "p99_le_ms": 0.05
+    },
+    "items": {
+     "n": 20000,
+     "p50_le_ms": 0.05,
+     "p99_le_ms": 0.4
+    },
+    "rank": {
+     "n": 7,
+     "p50_le_ms": 3.2,
+     "p99_le_ms": 3.2
+    }
+   },
+   "ranker": {
+    "ranker=\"base\"": 5,
+    "ranker=\"gen\"": 2,
+    "ranker=\"none\"": 19993
+   },
+   "gen_status": {
+    "status=\"error\"": 19754,
+    "status=\"missing\"": 125,
+    "status=\"used\"": 121
+   },
+   "degraded": {
+    "reason=\"covis_breaker_open\"": 43,
+    "reason=\"covis_timeout\"": 129,
+    "reason=\"rank_breaker_open\"": 18879,
+    "reason=\"rank_items_timeout\"": 1114,
+    "reason=\"session_breaker_open\"": 18818,
+    "reason=\"session_timeout\"": 936
+   }
+  },
+  {
+   "ranking": false,
+   "c": 16,
+   "client": {
+    "n": "20000",
+    "c": "16",
+    "throughput": "5329",
+    "degraded": "0",
+    "p50": "1.31275ms",
+    "p95": "1.901458ms",
+    "p99": "2.310792ms",
+    "max": "2.062751625s"
+   },
+   "server_request": {
+    "n": 20000,
+    "p50_le_ms": 1.6,
+    "p99_le_ms": 3.2
+   },
+   "stages": {
+    "session": {
+     "n": 20000,
+     "p50_le_ms": 0.8,
+     "p99_le_ms": 1.6
+    },
+    "covis": {
+     "n": 20000,
+     "p50_le_ms": 0.8,
+     "p99_le_ms": 1.6
+    },
+    "trending": {
+     "n": 20000,
+     "p50_le_ms": 0.05,
+     "p99_le_ms": 0.05
+    },
+    "items": {},
+    "rank": {}
+   },
+   "ranker": {
+    "ranker=\"none\"": 20000
+   },
+   "gen_status": {
+    "status=\"missing\"": 10034,
+    "status=\"used\"": 9966
+   },
+   "degraded": {}
+  },
+  {
+   "ranking": false,
+   "c": 64,
+   "client": {
+    "n": "20000",
+    "c": "64",
+    "throughput": "7824",
+    "degraded": "20000",
+    "p50": "1.387292ms",
+    "p95": "2.68925ms",
+    "p99": "3.725583ms",
+    "max": "2.091236417s"
+   },
+   "server_request": {
+    "n": 20000,
+    "p50_le_ms": 0.1,
+    "p99_le_ms": 1.6
+   },
+   "stages": {
+    "session": {
+     "n": 20000,
+     "p50_le_ms": 0.05,
+     "p99_le_ms": 0.4
+    },
+    "covis": {
+     "n": 20000,
+     "p50_le_ms": 0.05,
+     "p99_le_ms": 0.05
+    },
+    "trending": {
+     "n": 20000,
+     "p50_le_ms": 0.05,
+     "p99_le_ms": 0.05
+    },
+    "items": {},
+    "rank": {}
+   },
+   "ranker": {
+    "ranker=\"none\"": 20000
+   },
+   "gen_status": {
+    "status=\"error\"": 19981,
+    "status=\"missing\"": 7,
+    "status=\"used\"": 12
+   },
+   "degraded": {
+    "reason=\"covis_breaker_open\"": 3,
+    "reason=\"covis_timeout\"": 16,
+    "reason=\"session_breaker_open\"": 19936,
+    "reason=\"session_timeout\"": 45
+   }
+  }
+ ]
+}
