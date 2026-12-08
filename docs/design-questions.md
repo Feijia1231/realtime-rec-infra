@@ -791,3 +791,7 @@ Open, not built:
 - Q: what runs when? Q: models in the image or mounted? Q: what does Trivy block? Your answer to all three: "as a normal open-source project". What that means here, and why: decisions.md (2026-12-08, CI).
 - Note on the second question: tomorrow's rollout switches *versions*; with models mounted, a version is (image tag, model dir), so a bad model can roll back without rebuilding, and a bad image without retraining.
 - Local timing before writing CI: Python tests 38 passed in 3.5 s, Go tests 1.6 s; the time in CI is dependency installation (torch, pyspark), so pip is cached.
+- Results (2026-12-08):
+  - First run: tests passed (Python 1m35s, Go 1m26s, mostly install); the image job failed on an action tag that does not exist (`trivy-action@0.33.1`). Fixed, and actions moved to their current majors (the old ones ran on deprecated Node 20).
+  - Second run: **the Trivy gate failed the build on 13 real findings in the gateway binary, all with fixes**: grpc v1.72.0 (1 CRITICAL, 2 HIGH), x/net v0.35.0 (7 HIGH), x/text v0.22.0 (2 HIGH). Upgraded to grpc v1.85.0, x/net v0.63.0, x/text v0.44.0; go vet, race tests and a smoke run against db3 (2,000 requests, c=4, ranking on: 1,190 req/s, p99 6.6 ms; 8 degraded right after a cold start without warm-up) passed.
+  - Third run: green (python 1m25s, go 1m5s, image 1m29s); the image was pushed to GHCR as `rri-gateway:{sha}` and `:main`. Image size 28.6 MB (distroless static, local build).
