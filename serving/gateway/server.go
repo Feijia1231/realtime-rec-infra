@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"strconv"
 	"time"
 
@@ -17,6 +18,9 @@ type server struct {
 	trending     *trendingCache
 	covis        *covisStore
 	genQuota     int           // generative slots taken from co-visitation when the list is used (Q20)
+	rankBase     *rankSet      // baseline models (no gen_rank); nil: no ranking
+	rankGen      *rankSet      // arm B models, used when gen_status is "used"
+	rankTop      int           // length of each ranked list
 	redisTimeout time.Duration // one budget for all Redis calls of a request
 	defaultK     int
 }
@@ -107,7 +111,8 @@ func (s *server) Recommend(ctx context.Context, req *pb.RecommendRequest) (*pb.R
 	}
 
 	// 3. Co-visitation neighbours of the recent aids (Q22); without it: recent + trending.
-	cv, covisAll, covisVer, covisReason := s.covis.get(rctx, sess.LastAids)
+	cvTop, covisAll, covisVer, covisReason := s.covis.get(rctx, sess.LastAids)
+	cv := cvTop
 	if len(cv) > covisSlots {
 		cv = cv[:covisSlots]
 	}
@@ -128,17 +133,66 @@ func (s *server) Recommend(ctx context.Context, req *pb.RecommendRequest) (*pb.R
 	}
 	cands := merge(channels{recent: sess.LastAids, covis: cv, gen: genQ, trending: trend}, k)
 	annotate(cands, covisAll, genAids)
+	ctxF := contextFeatures(now)
+
+	// 5. Ranking (Q25): three models; arm B's when the generative list is used, else baseline.
+	// Needs the 100-event history (Q23) and the last closed hour's item counts (Q24); if either
+	// is unavailable the candidates stay in merge order (degraded), never ranked on guessed zeros.
+	ranker := "none"
+	var ranked [3][]int64
+	rs := s.rankBase
+	if genSt == "used" {
+		rs = s.rankGen
+	}
+	evRaw, hasEv := h["ev"]
+	switch {
+	case rs == nil || len(cands) == 0:
+	case sess.Found && !hasEv:
+		reasons = append(reasons, "rank_no_history") // key written before Q23
+	default:
+		items, ierr := s.readItemCounts(rctx, cands, win)
+		if ierr != nil {
+			reasons = append(reasons, ierr.Error())
+			break
+		}
+		sessionLen := int64(0)
+		if sess.Found {
+			sessionLen = sessVersion + 1 // seq is the 0-based position in the session (Q23)
+		}
+		in := newRankInput(now, sessionLen, win, sess, parseEvents(evRaw), cvTop, trend)
+		ranked = rs.rank(in, ctxF, cands, items, s.rankTop, req.DebugFeatures)
+		ranker = "base"
+		if rs == s.rankGen {
+			ranker = "gen"
+		}
+	}
+	if ranker == "none" {
+		for t := range ranked {
+			for i := 0; i < min(s.rankTop, len(cands)); i++ {
+				ranked[t] = append(ranked[t], cands[i].Aid)
+			}
+		}
+	}
+	rankRequests.WithLabelValues(ranker).Inc()
+
 	resp := &pb.RecommendResponse{
 		Candidates:      cands,
 		Session:         sess,
-		Context:         contextFeatures(now),
+		Context:         ctxF,
 		NowTs:           now,
 		TrendingWinEnd:  from,
 		CovisVersion:    covisVer,
 		GenStatus:       genSt,
 		GenVersion:      genVersion,
+		Ranker:          ranker,
+		RankedClicks:    ranked[0],
+		RankedCarts:     ranked[1],
+		RankedOrders:    ranked[2],
 		Degraded:        len(reasons) > 0,
 		DegradedReasons: reasons,
+	}
+	if req.DebugFeatures && ranker != "none" {
+		resp.FeatureNames = featureNames
 	}
 	outcome := "ok"
 	if resp.Degraded {
@@ -150,4 +204,23 @@ func (s *server) Recommend(ctx context.Context, req *pb.RecommendRequest) (*pb.R
 	requests.WithLabelValues(outcome).Inc()
 	latency.Observe(time.Since(t0).Seconds())
 	return resp, nil
+}
+
+// readItemCounts reads the candidates' hourly counts behind the shared breaker. On failure the
+// error text is the degradation reason.
+func (s *server) readItemCounts(ctx context.Context, cands []*pb.Candidate, win int64) ([]itemCounts, error) {
+	ok, gen := s.br.allow()
+	if !ok {
+		return nil, errors.New("rank_breaker_open")
+	}
+	aids := make([]int64, len(cands))
+	for i, c := range cands {
+		aids[i] = c.Aid
+	}
+	items, err := readItems(ctx, s.rdb, aids, win)
+	s.br.record(gen, isFailure(err))
+	if err != nil {
+		return nil, errors.New("rank_items_" + redisErrKind(err))
+	}
+	return items, nil
 }

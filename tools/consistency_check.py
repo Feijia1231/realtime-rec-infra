@@ -30,7 +30,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 from failure_drill import fresh, replay, start_job  # noqa: E402
 
 from eval.recall import covis_scores, load_neighbours, merge_channels  # noqa: E402
-from offline.backfill import BERLIN, HOUR_MS  # noqa: E402
+from offline.backfill import BERLIN, HOUR_MS, session_rows  # noqa: E402
 from streaming.features import session_features as sf  # noqa: E402
 from streaming.features.item_features import CART_WEIGHT, ORDER_WEIGHT  # noqa: E402
 
@@ -39,7 +39,8 @@ GW = ROOT / "serving" / "gateway"
 SCRATCH = ROOT / "logs" / "consistency"
 K = 200  # candidates the dump client asks for (cmd/dump -k default)
 GEN_QUOTA = 100  # gateway -gen-quota default (Q20)
-GEN_KINDS = ("used", "stale", "missing")  # by session_id % 3: which gen:{sid} the check writes
+GEN_KINDS = ("used", "stale", "missing")
+ITEM_FEATURES = ("clicks_1h", "carts_1h", "orders_1h", "trend_score")  # by session_id % 3: which gen:{sid} the check writes
 COUNT_FIELDS = ("clicks_30m", "carts_30m", "orders_30m", "distinct_aids_30m")
 
 
@@ -76,6 +77,11 @@ def main() -> None:
         if job.wait() != 0:
             sys.exit("streaming job failed, see logs/consistency/job.log")
         print(f"streamed {args.events:,} events into Redis db {DB}, {time.perf_counter() - t0:.0f}s", flush=True)
+    if not subprocess.run(["docker", "exec", "rri-redis", "redis-cli", "-n", str(DB), "exists", "covis:current"],
+                          capture_output=True, text=True).stdout.strip() == "1":
+        subprocess.run([sys.executable, "tools/load_covis.py", "load", "--version", args.covis_version,
+                        "--redis-db", str(DB)], cwd=ROOT, check=True, capture_output=True)
+        print(f"co-visitation table loaded into db {DB}", flush=True)
 
     # 2. the same events offline (the replayer sends the file's first N rows in order)
     events = pl.read_parquet("data/parquet/train_events.parquet", n_rows=args.events)
@@ -83,6 +89,12 @@ def main() -> None:
            .agg("seq", "aid", "ts", "type"))
     rng = np.random.default_rng(11)
     pick = set(rng.choice(per["session_id"].to_numpy(), size=args.sessions, replace=False).tolist())
+    # item:{aid} keeps only the two newest hourly windows (Q24): after the replay it can answer
+    # "last closed hour" only for requests in the replay's final hour, as live traffic would ask.
+    # Add sessions whose last event is in that hour, so item counts are compared on enough of them.
+    final_win = int(events["ts"].max()) // HOUR_MS * HOUR_MS
+    last_hour = per.filter(pl.col("ts").list.last() >= final_win)["session_id"].to_numpy()
+    pick |= set(rng.choice(last_hour, size=min(500, len(last_hour)), replace=False).tolist())
     sessions = [r for r in per.iter_rows() if r[0] in pick]
     req = SCRATCH / "requests.txt"
     req.write_text("".join(f"{sid} {ts[-1]}\n" for sid, _, _, ts, _ in sessions))
@@ -127,7 +139,7 @@ def main() -> None:
     try:
         time.sleep(3)  # 64 warm connections
         subprocess.run(["go", "run", "./cmd/dump", "-addr", "localhost:50052", "-in", str(req),
-                        "-out", str(SCRATCH / "responses.jsonl")], cwd=GW, check=True)
+                        "-out", str(SCRATCH / "responses.jsonl"), "-debug"], cwd=GW, check=True)
     finally:
         gw.terminate()
         gw.wait()
@@ -139,6 +151,12 @@ def main() -> None:
     # 4. offline recomputation and 5. comparison
     windows = {ts[-1] // HOUR_MS * HOUR_MS for _, _, _, ts, _ in sessions}
     compared_covis = 0
+    compared_items = 0
+    hourly = {(w, a): (c1, c2, c3) for w, a, c1, c2, c3 in
+              events.with_columns(((pl.col("ts") // HOUR_MS + 1) * HOUR_MS).alias("win_end"))
+              .group_by("win_end", "aid").agg((pl.col("type") == 0).sum().alias("c"), (pl.col("type") == 1).sum().alias("ca"),
+                                               (pl.col("type") == 2).sum().alias("o")).iter_rows()}
+    rank_rows: dict[str, list] = {}
     compared_gen = {k: 0 for k in GEN_KINDS}
     trend = offline_trending(events, windows)
     mism: dict[str, list] = {}
@@ -217,9 +235,60 @@ def main() -> None:
                 if (None if g is None else int(g)) != rank.get(int(c["aid"])):
                     bad("gen_rank", sid, [c["aid"], g], rank.get(int(c["aid"])))
                     break
+            # ranker features (Q25): the backfill's own code on the same events, value by value
+            if on == off and r["ranker"] != "none":
+                k = len(seq)
+                srow = session_rows({"session_id": sid, "k": k, "events": (seq, aid, ts, typ), "next_click": -1,
+                                     "carts": set(), "orders": set()}, nbs, {win: off_tr}, False, None,
+                                    beam, GEN_QUOTA if beam is not None else 0)
+                names = r["feature_names"]
+                if len(names) != 27 or any(len(c["features"]) != len(names) for c in cands):
+                    bad("feature_names", sid, len(names), 27)  # the comparison below would check nothing
+                    continue
+                item_comparable = win == final_win
+                compared_items += item_comparable
+                for i, c in enumerate(cands):
+                    a = int(c["aid"])
+                    cl, ca, od = hourly.get((win, a), (0, 0, 0))
+                    offv = {n: srow[n][i] for n in srow if n in names}
+                    offv.update(clicks_1h=cl, carts_1h=ca, orders_1h=od,
+                                trend_score=cl + CART_WEIGHT * ca + ORDER_WEIGHT * od)
+                    if "gen_rank" not in srow:
+                        offv["gen_rank"] = None
+                    onv = [float(x) for x in c["features"]]  # protojson writes NaN as "NaN"
+                    offl = [np.nan if offv[n] is None else float(offv[n]) for n in names]
+                    diff = [n for n, x, y in zip(names, onv, offl) if not (x == y or (np.isnan(x) and np.isnan(y)))
+                            and (item_comparable or n not in ITEM_FEATURES)]
+                    if diff:
+                        bad("feature_" + diff[0], sid, [a, diff[0], onv[names.index(diff[0])]],
+                            [a, diff[0], offl[names.index(diff[0])]])
+                        break
+                rank_rows.setdefault(r["ranker"], []).append(
+                    (sid, names, [[float(x) for x in c["features"]] for c in cands],
+                     [[c["score_clicks"], c["score_carts"], c["score_orders"]] for c in cands],
+                     [[int(x) for x in r["ranked_" + t]] for t in ("clicks", "carts", "orders")],
+                     [int(c["aid"]) for c in cands]))
 
+    import lightgbm as lgb
+    compared_rank = {}
+    for arm, rows in rank_rows.items():
+        compared_rank[arm] = len(rows)
+        mdir = ROOT / "data" / "models" / ("genB" if arm == "gen" else "base")
+        for t, target in enumerate(("clicks", "carts", "orders")):
+            b = lgb.Booster(model_file=str(mdir / f"lgbm_{target}.txt"))
+            for sid, names, feats, scores, ranked, aids in rows:
+                x = np.array(feats)[:, [names.index(f) for f in b.feature_name()]]
+                py = b.predict(x, raw_score=True, num_threads=1)
+                on = np.array([sc[t] for sc in scores])
+                if not np.array_equal(py, on):
+                    bad("score_" + target, sid, on[:3].tolist(), py[:3].tolist())
+                    continue
+                order = sorted(range(len(aids)), key=lambda i: -py[i])  # stable: ties keep merge order
+                if ranked[t] != [aids[i] for i in order[:len(ranked[t])]]:
+                    bad("ranked_" + target, sid, ranked[t][:5], [aids[i] for i in order[:5]])
     report = {"events": args.events, "sessions": len(sessions), "degraded": degraded,
-              "compared_covis": compared_covis, "compared_gen": compared_gen,
+              "compared_covis": compared_covis, "compared_gen": compared_gen, "compared_rank": compared_rank,
+              "compared_item_counts": compared_items,
               "compared_trending": sum(1 for *_, ts, _ in sessions if trend.get(ts[-1] // HOUR_MS * HOUR_MS)),
               "redis_failures": len(redis_failures), "redis_failure_examples": redis_failures[:3],
               "mismatches": {f: len(v) for f, v in mism.items()},
@@ -227,7 +296,7 @@ def main() -> None:
               "seconds": round(time.perf_counter() - t0)}
     rdb.delete(*[f"gen:{sid}" for sid, *_ in sessions])  # leave db 3 as the stream left it
     Path("logs/consistency_report.json").write_text(json.dumps(report, indent=1, default=str))
-    print(json.dumps({k: report[k] for k in ("events", "sessions", "redis_failures", "degraded", "compared_covis", "compared_gen", "compared_trending",
+    print(json.dumps({k: report[k] for k in ("events", "sessions", "redis_failures", "degraded", "compared_covis", "compared_gen", "compared_rank", "compared_item_counts", "compared_trending",
                                              "mismatches", "seconds")}))
     sys.exit(1 if mism else 0)
 

@@ -83,7 +83,9 @@ type RecommendRequest struct {
 	// 0 for live traffic, then the gateway uses its wall clock.
 	RequestTs int64 `protobuf:"varint,2,opt,name=request_ts,json=requestTs,proto3" json:"request_ts,omitempty"`
 	// Number of candidates to return; 0 means the server default.
-	K             int32 `protobuf:"varint,3,opt,name=k,proto3" json:"k,omitempty"`
+	K int32 `protobuf:"varint,3,opt,name=k,proto3" json:"k,omitempty"`
+	// Return each candidate's ranker features (consistency checks, Q25). Off for live traffic.
+	DebugFeatures bool `protobuf:"varint,4,opt,name=debug_features,json=debugFeatures,proto3" json:"debug_features,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -139,6 +141,13 @@ func (x *RecommendRequest) GetK() int32 {
 	return 0
 }
 
+func (x *RecommendRequest) GetDebugFeatures() bool {
+	if x != nil {
+		return x.DebugFeatures
+	}
+	return false
+}
+
 type Candidate struct {
 	state  protoimpl.MessageState `protogen:"open.v1"`
 	Aid    int64                  `protobuf:"varint,1,opt,name=aid,proto3" json:"aid,omitempty"`
@@ -153,7 +162,12 @@ type Candidate struct {
 	CovisHits  int32   `protobuf:"varint,6,opt,name=covis_hits,json=covisHits,proto3" json:"covis_hits,omitempty"`
 	// Rank in the session's generative beam (0 = best, Q20/Q21), whichever channel brought the
 	// candidate; absent when the aid is not in the beam or no list was used (LightGBM: missing).
-	GenRank       *int32 `protobuf:"varint,7,opt,name=gen_rank,json=genRank,proto3,oneof" json:"gen_rank,omitempty"`
+	GenRank *int32 `protobuf:"varint,7,opt,name=gen_rank,json=genRank,proto3,oneof" json:"gen_rank,omitempty"`
+	// Ranker scores (raw LightGBM, Q25); 0 when the request was not ranked.
+	ScoreClicks   float64   `protobuf:"fixed64,8,opt,name=score_clicks,json=scoreClicks,proto3" json:"score_clicks,omitempty"`
+	ScoreCarts    float64   `protobuf:"fixed64,9,opt,name=score_carts,json=scoreCarts,proto3" json:"score_carts,omitempty"`
+	ScoreOrders   float64   `protobuf:"fixed64,10,opt,name=score_orders,json=scoreOrders,proto3" json:"score_orders,omitempty"`
+	Features      []float64 `protobuf:"fixed64,11,rep,packed,name=features,proto3" json:"features,omitempty"` // only with debug_features, in RecommendResponse.feature_names order
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -235,6 +249,34 @@ func (x *Candidate) GetGenRank() int32 {
 		return *x.GenRank
 	}
 	return 0
+}
+
+func (x *Candidate) GetScoreClicks() float64 {
+	if x != nil {
+		return x.ScoreClicks
+	}
+	return 0
+}
+
+func (x *Candidate) GetScoreCarts() float64 {
+	if x != nil {
+		return x.ScoreCarts
+	}
+	return 0
+}
+
+func (x *Candidate) GetScoreOrders() float64 {
+	if x != nil {
+		return x.ScoreOrders
+	}
+	return 0
+}
+
+func (x *Candidate) GetFeatures() []float64 {
+	if x != nil {
+		return x.Features
+	}
+	return nil
 }
 
 // Features as the gateway used them, after the staleness rules.
@@ -419,8 +461,16 @@ type RecommendResponse struct {
 	CovisVersion    string                 `protobuf:"bytes,8,opt,name=covis_version,json=covisVersion,proto3" json:"covis_version,omitempty"` // co-visitation table version used ("" if none, Q22)
 	// Generative list (Q21): "used", "missing" (no list yet), "stale" (older than the session
 	// features), "no_session" (session unusable), "error". Not "used" -> baseline merge and ranker.
-	GenStatus     string `protobuf:"bytes,9,opt,name=gen_status,json=genStatus,proto3" json:"gen_status,omitempty"`
-	GenVersion    int64  `protobuf:"varint,10,opt,name=gen_version,json=genVersion,proto3" json:"gen_version,omitempty"` // newest event seq the list reflects (-1 if none)
+	GenStatus  string `protobuf:"bytes,9,opt,name=gen_status,json=genStatus,proto3" json:"gen_status,omitempty"`
+	GenVersion int64  `protobuf:"varint,10,opt,name=gen_version,json=genVersion,proto3" json:"gen_version,omitempty"` // newest event seq the list reflects (-1 if none)
+	// Ranking (Q25): three models, one list per target, best first. ranker = "gen" (arm B
+	// models, gen_status used), "base" (baseline models), or "none" (not ranked: candidates
+	// in merge order, see degraded_reasons).
+	Ranker        string   `protobuf:"bytes,11,opt,name=ranker,proto3" json:"ranker,omitempty"`
+	RankedClicks  []int64  `protobuf:"varint,12,rep,packed,name=ranked_clicks,json=rankedClicks,proto3" json:"ranked_clicks,omitempty"`
+	RankedCarts   []int64  `protobuf:"varint,13,rep,packed,name=ranked_carts,json=rankedCarts,proto3" json:"ranked_carts,omitempty"`
+	RankedOrders  []int64  `protobuf:"varint,14,rep,packed,name=ranked_orders,json=rankedOrders,proto3" json:"ranked_orders,omitempty"`
+	FeatureNames  []string `protobuf:"bytes,15,rep,name=feature_names,json=featureNames,proto3" json:"feature_names,omitempty"` // only with debug_features
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -525,17 +575,53 @@ func (x *RecommendResponse) GetGenVersion() int64 {
 	return 0
 }
 
+func (x *RecommendResponse) GetRanker() string {
+	if x != nil {
+		return x.Ranker
+	}
+	return ""
+}
+
+func (x *RecommendResponse) GetRankedClicks() []int64 {
+	if x != nil {
+		return x.RankedClicks
+	}
+	return nil
+}
+
+func (x *RecommendResponse) GetRankedCarts() []int64 {
+	if x != nil {
+		return x.RankedCarts
+	}
+	return nil
+}
+
+func (x *RecommendResponse) GetRankedOrders() []int64 {
+	if x != nil {
+		return x.RankedOrders
+	}
+	return nil
+}
+
+func (x *RecommendResponse) GetFeatureNames() []string {
+	if x != nil {
+		return x.FeatureNames
+	}
+	return nil
+}
+
 var File_rec_proto protoreflect.FileDescriptor
 
 const file_rec_proto_rawDesc = "" +
 	"\n" +
-	"\trec.proto\x12\x06rec.v1\"^\n" +
+	"\trec.proto\x12\x06rec.v1\"\x85\x01\n" +
 	"\x10RecommendRequest\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\x03R\tsessionId\x12\x1d\n" +
 	"\n" +
 	"request_ts\x18\x02 \x01(\x03R\trequestTs\x12\f\n" +
-	"\x01k\x18\x03 \x01(\x05R\x01k\"\xf2\x01\n" +
+	"\x01k\x18\x03 \x01(\x05R\x01k\x12%\n" +
+	"\x0edebug_features\x18\x04 \x01(\bR\rdebugFeatures\"\xf5\x02\n" +
 	"\tCandidate\x12\x10\n" +
 	"\x03aid\x18\x01 \x01(\x03R\x03aid\x12&\n" +
 	"\x06source\x18\x02 \x01(\x0e2\x0e.rec.v1.SourceR\x06source\x12\x14\n" +
@@ -545,7 +631,13 @@ const file_rec_proto_rawDesc = "" +
 	"covisScore\x12\x1d\n" +
 	"\n" +
 	"covis_hits\x18\x06 \x01(\x05R\tcovisHits\x12\x1e\n" +
-	"\bgen_rank\x18\a \x01(\x05H\x00R\agenRank\x88\x01\x01B\v\n" +
+	"\bgen_rank\x18\a \x01(\x05H\x00R\agenRank\x88\x01\x01\x12!\n" +
+	"\fscore_clicks\x18\b \x01(\x01R\vscoreClicks\x12\x1f\n" +
+	"\vscore_carts\x18\t \x01(\x01R\n" +
+	"scoreCarts\x12!\n" +
+	"\fscore_orders\x18\n" +
+	" \x01(\x01R\vscoreOrders\x12\x1a\n" +
+	"\bfeatures\x18\v \x03(\x01R\bfeaturesB\v\n" +
 	"\t_gen_rank\"\x9d\x02\n" +
 	"\x0fSessionFeatures\x12\x14\n" +
 	"\x05found\x18\x01 \x01(\bR\x05found\x12\x12\n" +
@@ -563,7 +655,7 @@ const file_rec_proto_rawDesc = "" +
 	"\x04hour\x18\x01 \x01(\x05R\x04hour\x12\x18\n" +
 	"\aweekday\x18\x02 \x01(\x05R\aweekday\x12\x1d\n" +
 	"\n" +
-	"is_weekend\x18\x03 \x01(\bR\tisWeekend\"\x99\x03\n" +
+	"is_weekend\x18\x03 \x01(\bR\tisWeekend\"\xc3\x04\n" +
 	"\x11RecommendResponse\x121\n" +
 	"\n" +
 	"candidates\x18\x01 \x03(\v2\x11.rec.v1.CandidateR\n" +
@@ -579,7 +671,12 @@ const file_rec_proto_rawDesc = "" +
 	"gen_status\x18\t \x01(\tR\tgenStatus\x12\x1f\n" +
 	"\vgen_version\x18\n" +
 	" \x01(\x03R\n" +
-	"genVersion*j\n" +
+	"genVersion\x12\x16\n" +
+	"\x06ranker\x18\v \x01(\tR\x06ranker\x12#\n" +
+	"\rranked_clicks\x18\f \x03(\x03R\frankedClicks\x12!\n" +
+	"\franked_carts\x18\r \x03(\x03R\vrankedCarts\x12#\n" +
+	"\rranked_orders\x18\x0e \x03(\x03R\frankedOrders\x12#\n" +
+	"\rfeature_names\x18\x0f \x03(\tR\ffeatureNames*j\n" +
 	"\x06Source\x12\x16\n" +
 	"\x12SOURCE_UNSPECIFIED\x10\x00\x12\x11\n" +
 	"\rSOURCE_RECENT\x10\x01\x12\x13\n" +

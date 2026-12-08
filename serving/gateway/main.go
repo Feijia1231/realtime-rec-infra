@@ -41,6 +41,9 @@ func main() {
 	covisN := flag.Int("covis-n", 200, "co-visitation candidates per request (Q20: 200 - quota)")
 	covisRefresh := flag.Duration("covis-refresh", 5*time.Second, "re-read covis:current after this (Q22)")
 	genQuota := flag.Int("gen-quota", 100, "generative candidates per request when the list is used (Q20)")
+	rankBase := flag.String("rank-base", "../../data/models/base", "baseline ranker models (lgbm_{clicks,carts,orders}.txt); empty: no ranking")
+	rankGen := flag.String("rank-gen", "../../data/models/genB", "arm B ranker models, used with the generative list")
+	rankTop := flag.Int("rank-top", 20, "length of each ranked list")
 	brRatio := flag.Float64("breaker-ratio", 0.5, "open the Redis breaker when this share of calls fails ...")
 	brMinCalls := flag.Int("breaker-min-calls", 20, "... over at least this many calls ...")
 	brWindow := flag.Duration("breaker-window", time.Second, "... in this window")
@@ -61,7 +64,18 @@ func main() {
 		breakerTransitions.WithLabelValues(to.String()).Inc()
 		log.Printf("redis breaker %s -> %s", from, to)
 	}
-	s := &server{rdb: rdb, br: br, trending: newTrendingCache(rdb, br, *trendingN, *trendingTTL, *redisTimeout),
+	var rb, rg *rankSet
+	if *rankBase != "" {
+		var err error
+		if rb, err = loadRankSet(*rankBase); err != nil {
+			log.Fatal(err)
+		}
+		if rg, err = loadRankSet(*rankGen); err != nil {
+			log.Fatal(err)
+		}
+		log.Printf("rankers: base %s, gen %s", *rankBase, *rankGen)
+	}
+	s := &server{rankBase: rb, rankGen: rg, rankTop: *rankTop, rdb: rdb, br: br, trending: newTrendingCache(rdb, br, *trendingN, *trendingTTL, *redisTimeout),
 		covis:    &covisStore{rdb: rdb, br: br, refresh: *covisRefresh, nOut: *covisN},
 		genQuota: *genQuota, redisTimeout: *redisTimeout, defaultK: *k}
 

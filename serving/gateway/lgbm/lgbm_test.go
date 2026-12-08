@@ -8,11 +8,14 @@ import (
 )
 
 // Tree 0: node 0 splits feature 0 at 0.5 with NaN missing, default LEFT (decision_type 10)
-//         -> left: leaf 0 (1.0); right: node 1
-//         node 1 splits feature 1 at 1e-35 with zero missing, default RIGHT (decision_type 4)
-//         -> left: leaf 1 (2.0); right: leaf 2 (4.0)
+//
+//	-> left: leaf 0 (1.0); right: node 1
+//	node 1 splits feature 1 at 1e-35 with zero missing, default RIGHT (decision_type 4)
+//	-> left: leaf 1 (2.0); right: leaf 2 (4.0)
+//
 // Tree 1: one leaf (0.25). Tree 2: feature 1 <= 3 with no missing handling (decision_type 0):
-//         NaN reads as 0, so it goes left (8.0); else right (16.0).
+//
+//	NaN reads as 0, so it goes left (8.0); else right (16.0).
 const model = `tree
 version=v4
 num_class=1
@@ -75,11 +78,11 @@ func TestMissingValueRules(t *testing.T) {
 	cases := []struct {
 		a, b, want float64
 	}{
-		{0.4, 5, 1 + 0.25 + 16},   // a <= 0.5: leaf 0
-		{nan, 5, 1 + 0.25 + 16},   // a NaN, NaN-missing, default left: leaf 0
-		{0.6, 0, 4 + 0.25 + 8},    // b == 0, zero-missing, default right: leaf 2 (not "0 <= 1e-35")
-		{0.6, -2, 2 + 0.25 + 8},   // b < 0: plain comparison, left
-		{0.6, nan, 4 + 0.25 + 8},  // b NaN with zero-missing: NaN -> 0 -> missing -> right; tree 2: NaN -> 0 <= 3 -> left
+		{0.4, 5, 1 + 0.25 + 16},  // a <= 0.5: leaf 0
+		{nan, 5, 1 + 0.25 + 16},  // a NaN, NaN-missing, default left: leaf 0
+		{0.6, 0, 4 + 0.25 + 8},   // b == 0, zero-missing, default right: leaf 2 (not "0 <= 1e-35")
+		{0.6, -2, 2 + 0.25 + 8},  // b < 0: plain comparison, left
+		{0.6, nan, 4 + 0.25 + 8}, // b NaN with zero-missing: NaN -> 0 -> missing -> right; tree 2: NaN -> 0 <= 3 -> left
 		{0.6, 7, 4 + 0.25 + 16},
 	}
 	for _, c := range cases {

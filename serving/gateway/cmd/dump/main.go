@@ -27,6 +27,7 @@ func main() {
 	in := flag.String("in", "", "input file: session_id request_ts_ms per line")
 	out := flag.String("out", "", "output JSON lines")
 	k := flag.Int("k", 200, "candidates to request")
+	debug := flag.Bool("debug", false, "ask for each candidate's ranker features (Q25)")
 	flag.Parse()
 
 	conn, err := grpc.NewClient(*addr, grpc.WithTransportCredentials(insecure.NewCredentials()))
@@ -59,7 +60,7 @@ func main() {
 		}
 		sid, _ := strconv.ParseInt(parts[0], 10, 64)
 		ts, _ := strconv.ParseInt(parts[1], 10, 64)
-		resp, err := client.Recommend(context.Background(), &pb.RecommendRequest{SessionId: sid, RequestTs: ts, K: int32(*k)})
+		resp, err := client.Recommend(context.Background(), &pb.RecommendRequest{SessionId: sid, RequestTs: ts, K: int32(*k), DebugFeatures: *debug})
 		if err != nil {
 			log.Fatalf("session %d: %v", sid, err)
 		}

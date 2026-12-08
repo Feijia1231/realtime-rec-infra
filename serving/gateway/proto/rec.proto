@@ -16,6 +16,8 @@ message RecommendRequest {
   int64 request_ts = 2;
   // Number of candidates to return; 0 means the server default.
   int32 k = 3;
+  // Return each candidate's ranker features (consistency checks, Q25). Off for live traffic.
+  bool debug_features = 4;
 }
 
 message Candidate {
@@ -32,6 +34,11 @@ message Candidate {
   // Rank in the session's generative beam (0 = best, Q20/Q21), whichever channel brought the
   // candidate; absent when the aid is not in the beam or no list was used (LightGBM: missing).
   optional int32 gen_rank = 7;
+  // Ranker scores (raw LightGBM, Q25); 0 when the request was not ranked.
+  double score_clicks = 8;
+  double score_carts = 9;
+  double score_orders = 10;
+  repeated double features = 11;  // only with debug_features, in RecommendResponse.feature_names order
 }
 
 enum Source {
@@ -75,4 +82,12 @@ message RecommendResponse {
   // features), "no_session" (session unusable), "error". Not "used" -> baseline merge and ranker.
   string gen_status = 9;
   int64 gen_version = 10;        // newest event seq the list reflects (-1 if none)
+  // Ranking (Q25): three models, one list per target, best first. ranker = "gen" (arm B
+  // models, gen_status used), "base" (baseline models), or "none" (not ranked: candidates
+  // in merge order, see degraded_reasons).
+  string ranker = 11;
+  repeated int64 ranked_clicks = 12;
+  repeated int64 ranked_carts = 13;
+  repeated int64 ranked_orders = 14;
+  repeated string feature_names = 15;  // only with debug_features
 }
