@@ -1,0 +1,57 @@
+{
+ "tiny_model_lightgbm_matches_test": true,
+ "genB/clicks": {
+  "exact": 105000,
+  "max_abs_diff": 0,
+  "model": "/Users/wenz/Desktop/Projects/realtime-rec-infra/data/models/genB/lgbm_clicks.txt",
+  "ns_per_row": 4853,
+  "rows": 105000,
+  "worst_row": -1,
+  "nan_share": 0.0198
+ },
+ "genB/carts": {
+  "exact": 105000,
+  "max_abs_diff": 0,
+  "model": "/Users/wenz/Desktop/Projects/realtime-rec-infra/data/models/genB/lgbm_carts.txt",
+  "ns_per_row": 2665,
+  "rows": 105000,
+  "worst_row": -1,
+  "nan_share": 0.0198
+ },
+ "genB/orders": {
+  "exact": 105000,
+  "max_abs_diff": 0,
+  "model": "/Users/wenz/Desktop/Projects/realtime-rec-infra/data/models/genB/lgbm_orders.txt",
+  "ns_per_row": 2713,
+  "rows": 105000,
+  "worst_row": -1,
+  "nan_share": 0.0198
+ },
+ "base/clicks": {
+  "exact": 105000,
+  "max_abs_diff": 0,
+  "model": "/Users/wenz/Desktop/Projects/realtime-rec-infra/data/models/base/lgbm_clicks.txt",
+  "ns_per_row": 1758,
+  "rows": 105000,
+  "worst_row": -1,
+  "nan_share": 0.0023
+ },
+ "base/carts": {
+  "exact": 105000,
+  "max_abs_diff": 0,
+  "model": "/Users/wenz/Desktop/Projects/realtime-rec-infra/data/models/base/lgbm_carts.txt",
+  "ns_per_row": 3190,
+  "rows": 105000,
+  "worst_row": -1,
+  "nan_share": 0.0023
+ },
+ "base/orders": {
+  "exact": 105000,
+  "max_abs_diff": 0,
+  "model": "/Users/wenz/Desktop/Projects/realtime-rec-infra/data/models/base/lgbm_orders.txt",
+  "ns_per_row": 289,
+  "rows": 105000,
+  "worst_row": -1,
+  "nan_share": 0.0024
+ }
+}

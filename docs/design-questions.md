@@ -724,3 +724,14 @@ The rankers use clicks_1h / carts_1h / orders_1h / trend_score of each candidate
 - Built: `ITEM_CAS` keeps (win_end, n, counts) and (p_win_end, p_n, p_counts). A newer window moves the newest into p_*; a late update of the older window updates p_* if its n is not smaller; anything older than both is rejected (tests in `tests/test_redis_sink.py`).
 - Known small skew: offline uses the hour's final counts; online, events up to the 10-minute watermark can still add to the closed hour shortly after it ends.
 - Gateway read: to do with the ranker (step C): one pipelined HMGET per candidate.
+
+## Q25. Running the ranker in the gateway (status: evaluator built and checked 2026-12-08 Beijing time)
+
+Per request: 200 candidates x 27 features; models of 204 (clicks) / 124 (carts) / 134 (orders) trees for arm B; budget 10 ms for the whole request.
+- Q: where does the model run: (A) a pure-Go library (leaves) reading LightGBM's text model, (B) LightGBM's C library through cgo, (C) a separate Python scoring service over gRPC?
+  - Your answer: asked for my recommendation; agreed: A, decided by a parity test. Why: no network hop and no serialisation of 200 x 27 values (C); the gateway stays one pure-Go binary, which keeps tomorrow's Docker / CI / Kubernetes simple (B needs the C library in the build and the image). A's only risk, a re-implementation that differs from LightGBM (missing values), is measurable. Rule: if leaves matches Python, use it; if not, or if it cannot read our format, write our own evaluator.
+- Result: leaves refuses our models ("only version=v3 is supported"; LightGBM 4.7 writes v4). So: own evaluator, `serving/gateway/lgbm` (~200 lines), with LightGBM's split rule copied from `Tree::NumericalDecision`: missing type from decision_type bits 2-3 (none / zero / NaN), NaN read as 0 unless the split handles NaN, the default direction from bit 1, else `x <= threshold`. Our models use decision types 2 (no missing), 8 (NaN, default right) and 10 (NaN, default left); no categorical or linear trees (the loader rejects them).
+- Parity (`tools/ranker_parity.py`, `cmd/rankparity`):
+  - A hand-written 3-tree model that takes every missing-value path: real LightGBM returns exactly the values the Go unit test expects (17.25, 17.25, 12.25, 10.25, 12.25, 20.25), so the test's expectations are LightGBM's, not just my reading of it.
+  - All six rankers (base and B x clicks / carts / orders): 100,000 rows from their evaluation backfill (null gen_rank -> NaN) + 5,000 stress rows with 15% of values set to NaN / 0 / -1: 105,000 of 105,000 scores bit-identical to `Booster.predict(raw_score=True)`, max difference 0, each model.
+  - Go scoring time in that loop, one core: 0.3-4.9 us per row per model (first model includes warm-up). For 200 candidates x 3 models that is on the order of 2 ms per request: fits, but it is the largest part of the budget; to measure in the load test.
