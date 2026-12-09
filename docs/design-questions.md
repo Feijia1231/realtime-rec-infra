@@ -513,7 +513,7 @@ Leakage rule from Q13: ranker training samples are cut in week 3 with features f
   - Your answer to "with (b), would week-4 results be biased high or low": high. Correction: low. Week 4 has no leak either way (week-1-3 codes contain nothing from week 4), so the week-4 number is honest; what goes wrong is the ranker: it learns on training samples where gen_rank looks too good, over-trusts it, and on week 4 (where it is weaker) ranks worse. (b) would make B look worse than it really is.
   - Observed in the smoke test (3,000 training sessions, weeks 1-3 model on week-3 samples, i.e. option b): gen_rank took 0.53 of the click ranker's gain. Small sample, leaky on purpose; only a sign of how strongly the ranker grabs the feature.
 
-Decisions taken while you were out (you said "有什么决定的你先做"):
+Decisions taken while you were out (you said "make whatever decisions you need first"):
 - Decode the clicks type only in the backfill (`names=("clicks",)` in `beam_decode_batch` / `generate`): the other two lists are not used, and decoding is most of the cost. Test: the clicks list is identical to the one decoded with all three types.
 - No `src_gen` flag feature: arm A must have no generative signal at all; in B, gen_rank already says it.
 - Same 500k training sessions and cuts as the baseline (same seed); only the candidates and the negatives sampled from them change. Sessions whose answer is not among the candidates are still dropped, so A/B may keep more sessions than the baseline.
