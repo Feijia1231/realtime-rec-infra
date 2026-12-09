@@ -1,0 +1,24 @@
+# Q30: the load client inside the cluster, balancing every request over all ready gateway pods
+# (gRPC round_robin over the headless Service), not through the host's port forwarding.
+# Sessions come from the ConfigMap `soak-sessions` (tools/canary_experiment.py creates it).
+apiVersion: batch/v1
+kind: Job
+metadata: {name: soak}
+spec:
+  backoffLimit: 0
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: soak
+          image: rri-soak:dev
+          args: ["-addr", "dns:///gateway-pods:50051", "-lb", "round_robin", "-conns", "1",
+                 "-sessions", "/sessions/sessions.txt", "-ts", "2022-08-01T09:56:25Z",
+                 "-rate", "800", "-duration", "150s"]
+          resources:
+            requests: {cpu: "1", memory: 128Mi}
+            limits: {memory: 512Mi}
+          volumeMounts: [{name: sessions, mountPath: /sessions}]
+      volumes:
+        - name: sessions
+          configMap: {name: soak-sessions}

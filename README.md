@@ -23,7 +23,8 @@ Status (2026-12-09): built and measured end to end. Left: an A/B experiment desi
 | Online / offline consistency | 2,314 sessions through the real stream and gateway: candidates, all 27 ranker features, 3 model scores and ranked lists **identical bit for bit** to the offline pipeline (0 mismatches) | [Q15](docs/design-questions.md), [Q22](docs/design-questions.md), [Q25](docs/design-questions.md) |
 | Gateway with ranking | 3 LightGBM models x 200 candidates in pure Go: ~3 ms added; 1,038 req/s at p99 5.8 ms (4 in flight), 0 degraded | [Q25](docs/design-questions.md), [Q26](docs/design-questions.md) |
 | Kubernetes | rolling update under 200 req/s: **0 errors**; Redis frozen 15 s: every request served degraded, 0 errors, no pod restarts | [Q28](docs/design-questions.md) |
-| Automatic rollback | a 20 ms regression ramped from 1%: **rolled back after 35 s, 0.85% of requests hit**; a healthy ramp reached 100% in 95 s | [Q29](docs/design-questions.md) |
+| Automatic rollback (feature flag) | a 20 ms regression ramped from 1%: **rolled back after 35 s, 0.85% of requests hit**; a healthy ramp reached 100% in 95 s | [Q29](docs/design-questions.md) |
+| Canary (new binary) | a version that crashes at start: **rolled back 5.6 s after deploy, 0 requests served**; +20 ms: rolled back after 40.7 s; healthy: promoted automatically, 0 errors in 120,000 requests | [Q30](docs/design-questions.md) |
 | CI | tests, image build, Trivy gate; the gate's first run blocked 13 real CVEs (1 critical) in gRPC / x/net / x/text | [Q27](docs/design-questions.md) |
 
 ## Architecture
@@ -171,6 +172,12 @@ budget: at 16 in flight the item read starts timing out and those requests fall 
   control over the same 30 s (error rate +0.5 pt, degraded rate +2 pt, p99 1.5x + 2 ms, at least 200 requests per arm),
   and either advances 1 -> 10 -> 50 -> 100% or sets the flag to 0. A 20 ms regression was caught at 1% after 35 s
   (treatment p99 26.5 ms vs control 3.4 ms); all pods were back on the old path 1.7 s later.
+- Canary for new binaries / models: 9 stable pods + 1 canary pod; the same controller (`-mode canary`, least-privilege
+  RBAC, Kubernetes API over REST) rolls back at once on a container restart or no Ready pod within 60 s, otherwise
+  compares canary with stable after a warm-up from its first request, then promotes (patches the stable Deployment) or
+  scales the canary to 0. Found on the way: pinned gRPC connections gave a new pod **no** traffic at all; the fix is
+  per-request `round_robin` over a headless Service plus a server-side max connection age, which cost 4.7% degraded
+  requests from a client behind Docker's port forwarding but nothing measurable from inside the cluster.
 
 ## Design notes
 
@@ -190,6 +197,7 @@ summarised in [docs/decisions.md](docs/decisions.md). The main ones:
 | Q25 Ranker in the gateway | own Go evaluator, accepted only after a bit-for-bit parity test |
 | Q28 Probes | readiness checks only the pod; shared dependencies never go into a probe |
 | Q29 Rollout | flag inside the gateway, keyed by session hash; judged against the control arm of the same window |
+| Q30 Canary | separate Deployment, crash detected from the API, warm-up from first traffic, per-request client balancing |
 
 ## How to run
 
@@ -224,6 +232,7 @@ python tools/consistency_check.py    # stream 2M events, compare gateway vs offl
 python tools/gateway_load.py         # Q26 load test
 tools/k8s_up.sh                      # kind cluster: Redis seeded from db 3, gateway, model image
 python tools/rollout_experiment.py --name bad --treatment-delay 20ms   # Q29 ramp with a bad version
+python tools/canary_experiment.py --variant crash     # Q30 canary: healthy | slow | crash
 ```
 
 ## Known limitations
@@ -234,8 +243,10 @@ python tools/rollout_experiment.py --name bad --treatment-delay 20ms   # Q29 ram
 - The generative consumer reaches ~490 events/s on the Mac, below the 900 events/s peak; a killed consumer leaves a
   ~35 s gap until Kafka reassigns its partitions (static membership would fix it, not built).
 - The cluster's generative lists are random: the rollout experiments test the machinery, not recommendation quality.
-- Rollout covers features behind a flag; canary Deployments for new binaries are not built, and if the controller dies
-  the ramp stays where it is (no alert yet).
+- If a rollout or canary controller dies, the release stays where it is (no alert yet). A canary is found by clients
+  only when they re-resolve (up to 30 s here).
+- The generative channel's serving engine is a small Python implementation; a production path would be a GPU engine
+  such as vLLM's generative-recommendation support (not integrated here).
 - Reading 200 items' hourly counts is the largest Redis cost per request; an in-process cache refreshed hourly would
   remove it (not built).
 

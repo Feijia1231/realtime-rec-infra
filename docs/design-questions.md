@@ -853,7 +853,7 @@ What is rolled out: the generative channel (generative list + arm B ranker); tod
 - Limitations: random generative lists (machinery, not quality); one experiment, one run each; the controller itself is a single point: if it dies the ramp stops where it is (an alert on "flag between 1 and 99 and no controller" would catch it, not built); canary Deployments for new binaries (Q2 option B) not built.
 - Consistency check rerun after the Q29 changes (2026-12-09; without `-rollout-flag` the gateway serves every session as before): 2,498 sessions, 0 mismatches in any field; compared: co-visitation 2,494, generative status 820 used / 832 stale / 843 missing, ranked 1,559 baseline + 752 arm B, item counts 882, trending 2,314. 3 Redis timeouts (availability, not consistency). `eval/results/consistency_q29.json`.
 
-## Q30. Canary Deployments for new binaries (status: decided 2026-12-09 Beijing time)
+## Q30. Canary Deployments for new binaries (status: built and measured 2026-12-09 Beijing time)
 
 Q29's flag protects only code behind it; a new binary or model reaches every pod at once. A canary runs the new version on a few pods next to the stable ones and compares them.
 
@@ -875,3 +875,21 @@ Built: stable Deployment `gateway` (9 pods, label track=stable, `-version v1`) a
 - Run 0 found two problems. (1) The client's 64 connections all existed before the canary did, and gRPC keeps a connection on the pod it first reached, so a pod added later gets nothing: not a skewed share, none at all. (2) The controller had no limit on "not enough traffic to judge". Fixes: the controller now rolls back after `-max-stage` (120 s) without a judgement (reason `canary_not_enough_traffic`), and the gateway got `-max-conn-age` (gRPC MaxConnectionAge: the server asks clients to reconnect, so new connections spread over the current pods).
 - **That second fix is harmful as measured**: same load, no canary, 90 s each, 9 stable pods: max-conn-age 30 s -> 3,381 degraded (4.7%), client p99 135 ms; off -> 16 degraded, p99 4.4 ms. The degradation is Redis timeouts opening the breaker (session_timeout 1,200, rank_items_timeout 2,123 summed over pods in run 1), in bursts. Likely cause (not isolated): reconnects from the Mac go through Docker Desktop's port forwarding, which Q11 measured at p50 12.6 ms per new TCP connection; requests queue on the client meanwhile and arrive together. Default set back to 0 (off); the slow run 1 result above was taken with 30 s and its 3.8% degraded requests are this effect, not the canary (all of them were served by v1).
 - Open: per-request balancing on the client (gRPC round_robin over the headless Service) from a client inside the cluster, with a connection age long enough to be cheap there; or accept that a canary on a fixed set of long-lived connections needs clients that rebalance. Healthy-promotion run not done yet.
+
+### Q30 fixed: per-request balancing from a client inside the cluster (measured 2026-12-09)
+
+- Load client moved into the cluster (`infra/k8s/soak.yaml`, image `rri-soak`): one gRPC ClientConn to `dns:///gateway-pods:50051` (headless Service, one address per ready pod) with `round_robin`: every request goes to the next pod. gRPC re-resolves DNS only when a connection closes, so the gateway keeps `-max-conn-age 30s` in the manifests (default 0 in the binary).
+- Connection-age cost, same load (800 req/s, 9 stable pods, no canary, 90 s): from the Mac through the NodePort 3,381 degraded, p99 135 ms; from inside the cluster 367 degraded, all in the first 2 s (cold client connecting to 9 pods), p99 3.2 ms. So the cost was the host's port-forwarding path, not reconnecting as such (consistent with Q11's 12.6 ms per new connection through Docker Desktop).
+- Share: the canary got no traffic until the client's first re-resolution (~30 s after the client started), then exactly 10.0% every second (1 of 10 pods).
+- Found: the 15 s grace started at Ready, but traffic arrived ~15 s later, so the grace passed idle and the canary was judged on its first, coldest seconds. Now the grace starts at the canary's first request (`canary_traffic` event); no traffic for `-max-stage` after Ready = rollback.
+
+Final runs (in-cluster client, 800 req/s, grace from first traffic; `eval/results/canary_*.json`):
+
+| variant | outcome | apply -> decision | canary share before the decision | client errors / degraded (whole run) |
+|---|---|---|---|---|
+| healthy (v2) | **promoted**; the stable track rolled to v2, last v1 response 68 s after promotion | 70.6 s (traffic at +20 s, 15 s grace, 30 s hold, 5 s ticks) | 4,160 of 58,401 (7.1%) | 0 / 0 of 120,000 |
+| slow (+20 ms) | **rolled back**, p99_latency | 40.7 s | 1,759 of 34,401 (5.1%) | 0 / 77 of 96,000 |
+| crash (model image without gen) | **rolled back**, canary_restarted (1 restart) | 5.6 s | 0 | 0 / 0 of 96,000 |
+
+- Trade-off made visible by the grace change: with the grace from Ready the slow canary was rolled back after 25.6 s having served 2.5% of requests; with the grace from first traffic after 40.7 s and 5.1%. A later judgement on warm pods costs more exposure to a bad version; at 10% canary traffic, each extra second is ~80 requests here.
+- What a canary catches that the Q29 flag cannot: a binary that does not start (5.6 s, nobody served) and a slower binary for all requests. What it costs: a new pod is invisible to existing connections until they re-resolve, so the client side (round_robin + connection age, or a mesh) is part of the release design, not a detail.

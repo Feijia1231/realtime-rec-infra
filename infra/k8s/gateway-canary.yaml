@@ -20,7 +20,8 @@ spec:
           image: rri-gateway:dev
           args: ["-redis-addr", "redis:6379", "-redis-db", "0", "-k", "200",
                  "-rank-base", "/models/base", "-rank-gen", "/models/gen",
-                 "-rollout-flag", "flag:gen_pct", "-version", "v2"]
+                 "-rollout-flag", "flag:gen_pct", "-version", "v2",
+                 "-max-conn-age", "30s"]
           ports:
             - {name: grpc, containerPort: 50051}
             - {name: metrics, containerPort: 9102}

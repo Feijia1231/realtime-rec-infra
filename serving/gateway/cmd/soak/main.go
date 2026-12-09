@@ -46,6 +46,9 @@ func main() {
 	duration := flag.Duration("duration", 60*time.Second, "how long to send")
 	conns := flag.Int("conns", 4, "gRPC connections (each pinned to one pod by the Service)")
 	timeout := flag.Duration("timeout", time.Second, "per-request deadline")
+	// Q30: round_robin sends each request to the next ready address of a dns:/// target (a
+	// headless Service: one address per pod), instead of pinning a connection to one pod.
+	lb := flag.String("lb", "", "gRPC load-balancing policy, e.g. round_robin with -addr dns:///gateway-pods:50051")
 	flag.Parse()
 
 	ids := readIDs(*sessionsFile)
@@ -59,7 +62,11 @@ func main() {
 	}
 	clients := make([]pb.RecommenderClient, *conns)
 	for i := range clients {
-		cc, err := grpc.NewClient(*addr, grpc.WithTransportCredentials(insecure.NewCredentials()))
+		opts := []grpc.DialOption{grpc.WithTransportCredentials(insecure.NewCredentials())}
+		if *lb != "" {
+			opts = append(opts, grpc.WithDefaultServiceConfig(fmt.Sprintf(`{"loadBalancingConfig":[{%q:{}}]}`, *lb)))
+		}
+		cc, err := grpc.NewClient(*addr, opts...)
 		if err != nil {
 			log.Fatal(err)
 		}

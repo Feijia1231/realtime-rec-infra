@@ -7,7 +7,8 @@ package main
 // Failure is detected two ways: from the Kubernetes API (a canary container restarted, or no
 // canary pod Ready within -ready-timeout: a crashing binary has no traffic and no metrics), and
 // from metrics (the same rules as the flag rollout, canary as "treatment", stable as "control"),
-// judged only after -grace once the canary is Ready (cold caches would look like a regression).
+// judged only after -grace from the canary's first request (cold caches would look like a
+// regression).
 //
 // It talks to the API over REST with the pod's ServiceAccount token: list pods, get / patch
 // the two Deployments, patch the canary's scale (infra/k8s/canary.yaml grants exactly that).
@@ -201,7 +202,7 @@ func runCanary(cfg canaryConfig, emit func(map[string]any)) {
 	}
 	start := time.Now()
 	emit(map[string]any{"event": "canary_start"})
-	var readySince, judgeStart time.Time
+	var readySince, firstTraffic, judgeStart time.Time
 	prev := map[string]snapshot{}
 	var ticks []snapshot
 	keep := int(cfg.window / cfg.tick)
@@ -264,7 +265,19 @@ func runCanary(cfg canaryConfig, emit func(map[string]any)) {
 				delete(prev, ip)
 			}
 		}
-		if time.Since(readySince) < cfg.grace {
+		// Grace starts at the canary's first request, not at Ready: clients find a new pod only
+		// when they re-resolve (up to -max-conn-age later), and a grace spent idle protects
+		// nothing (found in Q30: the canary was judged on its first, coldest seconds).
+		if firstTraffic.IsZero() {
+			if t := d["treatment"]; t != nil && t.n > 0 {
+				firstTraffic = time.Now()
+				emit(map[string]any{"event": "canary_traffic"})
+			} else if time.Since(readySince) > cfg.maxWait {
+				rollback("canary_not_enough_traffic", nil)
+				return
+			}
+		}
+		if firstTraffic.IsZero() || time.Since(firstTraffic) < cfg.grace {
 			continue // warm-up: not judged, not kept in the window
 		}
 		if judgeStart.IsZero() {

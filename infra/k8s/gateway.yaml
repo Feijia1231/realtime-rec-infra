@@ -24,7 +24,10 @@ spec:
           args: ["-redis-addr", "redis:6379", "-redis-db", "0", "-k", "200",
                  "-rank-base", "/models/base", "-rank-gen", "/models/gen",
                  "-rollout-flag", "flag:gen_pct",  # Q29: generative channel behind a percentage
-                 "-version", "v1"]
+                 "-version", "v1",
+                 # Q30: clients reconnect every ~30 s, so a new pod (canary, scale-up) is found
+                 # by round_robin clients (re-resolution happens when a connection closes)
+                 "-max-conn-age", "30s"]
           ports:
             - {name: grpc, containerPort: 50051}
             - {name: metrics, containerPort: 9102}
@@ -58,10 +61,13 @@ spec:
     - {name: metrics, port: 9102, nodePort: 30102}
 ---
 # Q29: one DNS record per ready gateway pod, for the rollout controller to scrape each pod.
+# Q30: also the target of in-cluster clients balancing per request (dns:///gateway-pods:50051).
 apiVersion: v1
 kind: Service
 metadata: {name: gateway-pods}
 spec:
   clusterIP: None
   selector: {app: gateway}
-  ports: [{name: metrics, port: 9102}]
+  ports:
+    - {name: grpc, port: 50051}
+    - {name: metrics, port: 9102}

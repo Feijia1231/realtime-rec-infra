@@ -5,7 +5,9 @@
     python tools/canary_experiment.py --variant crash     # model image without /models/gen: exits at start
 
 1. Stable track reset to gateway.yaml (9 pods, v1); no canary; flag left as is.
-2. Load from the Mac: 800 req/s over 64 connections (the Service balances connections, Q30 Q1).
+2. Load: by default a Job inside the cluster balancing every request over all ready pods (gRPC
+   round_robin over the headless Service, infra/k8s/soak.yaml); --client host: from the Mac over
+   64 connections through the NodePort (pinned connections, Q30 run 0).
 3. 10 s in: the canary Deployment (1 pod) and the controller Job.
 4. From the controller's events and the per-second versions the client saw: time from the canary's
    apply to the decision, the canary's real share of responses, and errors.
@@ -74,6 +76,7 @@ def main() -> None:
     ap.add_argument("--rate", type=int, default=800)
     ap.add_argument("--conns", type=int, default=64)
     ap.add_argument("--duration", type=int, default=150)
+    ap.add_argument("--client", choices=["cluster", "host"], default="cluster")
     args = ap.parse_args()
     if args.variant == "crash":
         ensure_broken_models()
@@ -86,14 +89,27 @@ def main() -> None:
     r = redis.Redis(port=16379)
     r.delete("canary:events")
 
-    soak = subprocess.Popen(["go", "run", "./cmd/soak", "-addr", "127.0.0.1:50061", "-sessions", str(SESSIONS),
-                             "-ts", TS, "-rate", str(args.rate), "-conns", str(args.conns),
-                             "-duration", f"{args.duration}s"], cwd=GW, stdout=subprocess.PIPE, text=True)
+    if args.client == "host":
+        soak = subprocess.Popen(["go", "run", "./cmd/soak", "-addr", "127.0.0.1:50061", "-sessions", str(SESSIONS),
+                                 "-ts", TS, "-rate", str(args.rate), "-conns", str(args.conns),
+                                 "-duration", f"{args.duration}s"], cwd=GW, stdout=subprocess.PIPE, text=True)
+    else:
+        kubectl("delete", "job", "soak", "--ignore-not-found", "--wait=true")
+        job = yaml.safe_load((K8S / "soak.yaml").read_text())
+        a = job["spec"]["template"]["spec"]["containers"][0]["args"]
+        a[a.index("-rate") + 1] = str(args.rate)
+        a[a.index("-duration") + 1] = f"{args.duration}s"
+        kubectl("apply", "-f", "-", stdin=json.dumps(job))
+        kubectl("wait", "--for=condition=ready", "pod", "-l", "job-name=soak", "--timeout=60s")
     time.sleep(10)
     t_apply_ms = int(time.time() * 1000)
     kubectl("apply", "-f", "-", stdin=canary_manifest(args.variant))
     kubectl("apply", "-f", str(K8S / "canary.yaml"))
-    out, _ = soak.communicate()
+    if args.client == "host":
+        out, _ = soak.communicate()
+    else:
+        kubectl("wait", "--for=condition=complete", "job/soak", f"--timeout={args.duration + 60}s")
+        out = kubectl("logs", "job/soak")
 
     events = [json.loads(e) for e in r.lrange("canary:events", 0, -1) if e]
     lines = out.strip().splitlines()
@@ -107,7 +123,7 @@ def main() -> None:
             per_sec.append({"t": int(m.group(1)), "ok": int(m.group(2)), "degraded": int(m.group(3)),
                             "errors": sum(json.loads(m.group(5)).values()), "versions": json.loads(m.group(6))})
     end = next((e for e in events if e["event"] in ("rollback", "promoted")), None)
-    res = {"variant": args.variant, "rate": args.rate, "conns": args.conns, "client": summary,
+    res = {"variant": args.variant, "client_mode": args.client, "rate": args.rate, "conns": args.conns, "client": summary,
            "canary_applied_s": rel(t_apply_ms),
            "timeline_s": [{"event": e["event"], "t": rel(e["ts_ms"]),
                            **{k: e[k] for k in ("reason", "restarts", "canary_pods") if k in e}}
@@ -132,7 +148,8 @@ def main() -> None:
             last_v1 = max((s["t"] for s in per_sec if s["versions"].get("v1")), default=None)
             res["last_v1_response_s"] = last_v1
     res["per_second"] = per_sec
-    (ROOT / f"eval/results/canary_{args.variant}.json").write_text(json.dumps(res, indent=1))
+    suffix = "" if args.client == "cluster" else "_host"
+    (ROOT / f"eval/results/canary_{args.variant}{suffix}.json").write_text(json.dumps(res, indent=1))
     print(json.dumps({k: v for k, v in res.items() if k not in ("per_second", "judgements")}, indent=1))
 
 

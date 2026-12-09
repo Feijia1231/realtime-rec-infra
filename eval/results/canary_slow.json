@@ -1,80 +1,72 @@
 {
  "variant": "slow",
+ "client_mode": "cluster",
  "rate": 800,
  "conns": 64,
  "client": {
-  "conns": 64,
+  "conns": 1,
   "counts": {
-   "degraded": 3622,
-   "ok": 92378,
+   "degraded": 77,
+   "ok": 95923,
    "treatment": 0,
-   "version_v1": 95404,
-   "version_v2-slow": 596
+   "version_v1": 93942,
+   "version_v2-slow": 2058
   },
-  "max": "587.596541ms",
-  "p50": "2.439ms",
-  "p99": "35.189291ms",
+  "max": "32.105917ms",
+  "p50": "2.194625ms",
+  "p99": "23.098292ms",
   "rate": 800,
   "seconds": 120,
-  "start_ms": 1796811414816
+  "start_ms": 1796813760871
  },
- "canary_applied_s": 9.7,
+ "canary_applied_s": 10.0,
  "timeline_s": [
   {
    "event": "canary_start",
-   "t": 10.3
+   "t": 10.7
   },
   {
    "event": "canary_ready",
-   "t": 15.3
+   "t": 15.7
+  },
+  {
+   "event": "canary_traffic",
+   "t": 30.7
   },
   {
    "event": "rollback",
-   "t": 35.3,
+   "t": 50.7,
    "reason": "p99_latency"
   }
  ],
  "judgements": [
   {
-   "t": 30.3,
-   "TreatN": 16,
-   "ControlN": 3986,
+   "t": 50.7,
+   "TreatN": 400,
+   "ControlN": 3602,
    "TreatErr": 0,
    "ControlErr": 0,
    "TreatDeg": 0,
-   "ControlDeg": 0.013798294029101857,
-   "TreatP99ms": 29.199999999999996,
-   "ControlP99ms": 11.777325581395349,
-   "Enough": false,
-   "Fail": ""
-  },
-  {
-   "t": 35.3,
-   "TreatN": 279,
-   "ControlN": 7720,
-   "TreatErr": 0,
-   "ControlErr": 0,
-   "TreatDeg": 0.0035842293906810036,
-   "ControlDeg": 0.008419689119170985,
-   "TreatP99ms": 30.699999999999992,
-   "ControlP99ms": 11.100961538461537,
+   "ControlDeg": 0,
+   "TreatP99ms": 24.95,
+   "ControlP99ms": 3.076410256410256,
    "Enough": true,
    "Fail": "p99_latency"
   }
  ],
  "outcome": "rollback",
  "reason": "p99_latency",
- "seconds_from_apply_to_decision": 25.6,
- "responses_apply_to_decision": 22400,
- "canary_responses": 387,
- "canary_share": 0.0173,
+ "seconds_from_apply_to_decision": 40.7,
+ "responses_apply_to_decision": 34401,
+ "canary_responses": 1759,
+ "canary_share": 0.0511,
  "errors_total": 0,
- "last_canary_response_s": 40,
+ "last_canary_response_s": 55,
  "per_second": [
   {
    "t": 0,
-   "ok": 758,
-   "degraded": 42,
+   "ok": 779,
+   "degraded": 21,
    "errors": 0,
    "versions": {
     "v1": 800
@@ -82,11 +74,11 @@
   },
   {
    "t": 1,
-   "ok": 800,
+   "ok": 799,
    "degraded": 0,
    "errors": 0,
    "versions": {
-    "v1": 800
+    "v1": 799
    }
   },
   {
@@ -100,11 +92,11 @@
   },
   {
    "t": 3,
-   "ok": 800,
+   "ok": 801,
    "degraded": 0,
    "errors": 0,
    "versions": {
-    "v1": 800
+    "v1": 801
    }
   },
   {
@@ -127,38 +119,38 @@
   },
   {
    "t": 6,
-   "ok": 800,
+   "ok": 799,
    "degraded": 0,
    "errors": 0,
    "versions": {
-    "v1": 800
+    "v1": 799
    }
   },
   {
    "t": 7,
-   "ok": 800,
+   "ok": 801,
    "degraded": 0,
    "errors": 0,
    "versions": {
-    "v1": 800
+    "v1": 801
    }
   },
   {
    "t": 8,
-   "ok": 800,
+   "ok": 799,
    "degraded": 0,
    "errors": 0,
    "versions": {
-    "v1": 800
+    "v1": 799
    }
   },
   {
    "t": 9,
-   "ok": 800,
+   "ok": 801,
    "degraded": 0,
    "errors": 0,
    "versions": {
-    "v1": 800
+    "v1": 801
    }
   },
   {
@@ -181,8 +173,8 @@
   },
   {
    "t": 12,
-   "ok": 800,
-   "degraded": 0,
+   "ok": 750,
+   "degraded": 50,
    "errors": 0,
    "versions": {
     "v1": 800
@@ -217,11 +209,11 @@
   },
   {
    "t": 16,
-   "ok": 800,
+   "ok": 799,
    "degraded": 0,
    "errors": 0,
    "versions": {
-    "v1": 800
+    "v1": 799
    }
   },
   {
@@ -235,29 +227,29 @@
   },
   {
    "t": 18,
-   "ok": 800,
+   "ok": 801,
    "degraded": 0,
    "errors": 0,
    "versions": {
-    "v1": 800
+    "v1": 801
    }
   },
   {
    "t": 19,
-   "ok": 800,
+   "ok": 799,
    "degraded": 0,
    "errors": 0,
    "versions": {
-    "v1": 800
+    "v1": 799
    }
   },
   {
    "t": 20,
-   "ok": 800,
+   "ok": 801,
    "degraded": 0,
    "errors": 0,
    "versions": {
-    "v1": 800
+    "v1": 801
    }
   },
   {
@@ -316,8 +308,8 @@
   },
   {
    "t": 27,
-   "ok": 775,
-   "degraded": 25,
+   "ok": 800,
+   "degraded": 0,
    "errors": 0,
    "versions": {
     "v1": 800
@@ -325,8 +317,8 @@
   },
   {
    "t": 28,
-   "ok": 770,
-   "degraded": 30,
+   "ok": 800,
+   "degraded": 0,
    "errors": 0,
    "versions": {
     "v1": 800
@@ -338,38 +330,37 @@
    "degraded": 0,
    "errors": 0,
    "versions": {
-    "v1": 787,
-    "v2-slow": 13
+    "v1": 800
    }
   },
   {
    "t": 30,
-   "ok": 800,
+   "ok": 799,
    "degraded": 0,
    "errors": 0,
    "versions": {
-    "v1": 779,
-    "v2-slow": 21
+    "v1": 721,
+    "v2-slow": 78
    }
   },
   {
    "t": 31,
-   "ok": 800,
+   "ok": 801,
    "degraded": 0,
    "errors": 0,
    "versions": {
-    "v1": 760,
-    "v2-slow": 40
+    "v1": 720,
+    "v2-slow": 81
    }
   },
   {
    "t": 32,
-   "ok": 789,
-   "degraded": 11,
+   "ok": 800,
+   "degraded": 0,
    "errors": 0,
    "versions": {
-    "v1": 737,
-    "v2-slow": 63
+    "v1": 720,
+    "v2-slow": 80
    }
   },
   {
@@ -378,8 +369,8 @@
    "degraded": 0,
    "errors": 0,
    "versions": {
-    "v1": 738,
-    "v2-slow": 62
+    "v1": 720,
+    "v2-slow": 80
    }
   },
   {
@@ -388,8 +379,8 @@
    "degraded": 0,
    "errors": 0,
    "versions": {
-    "v1": 737,
-    "v2-slow": 63
+    "v1": 720,
+    "v2-slow": 80
    }
   },
   {
@@ -398,8 +389,8 @@
    "degraded": 0,
    "errors": 0,
    "versions": {
-    "v1": 738,
-    "v2-slow": 62
+    "v1": 720,
+    "v2-slow": 80
    }
   },
   {
@@ -408,8 +399,8 @@
    "degraded": 0,
    "errors": 0,
    "versions": {
-    "v1": 737,
-    "v2-slow": 63
+    "v1": 720,
+    "v2-slow": 80
    }
   },
   {
@@ -418,8 +409,8 @@
    "degraded": 0,
    "errors": 0,
    "versions": {
-    "v1": 738,
-    "v2-slow": 62
+    "v1": 720,
+    "v2-slow": 80
    }
   },
   {
@@ -428,46 +419,48 @@
    "degraded": 0,
    "errors": 0,
    "versions": {
-    "v1": 737,
-    "v2-slow": 63
+    "v1": 720,
+    "v2-slow": 80
    }
   },
   {
    "t": 39,
-   "ok": 800,
+   "ok": 799,
    "degraded": 0,
    "errors": 0,
    "versions": {
-    "v1": 738,
-    "v2-slow": 62
+    "v1": 719,
+    "v2-slow": 80
    }
   },
   {
    "t": 40,
-   "ok": 788,
-   "degraded": 12,
+   "ok": 801,
+   "degraded": 0,
    "errors": 0,
    "versions": {
-    "v1": 778,
-    "v2-slow": 22
+    "v1": 721,
+    "v2-slow": 80
    }
   },
   {
    "t": 41,
-   "ok": 800,
+   "ok": 799,
    "degraded": 0,
    "errors": 0,
    "versions": {
-    "v1": 800
+    "v1": 719,
+    "v2-slow": 80
    }
   },
   {
    "t": 42,
-   "ok": 800,
+   "ok": 801,
    "degraded": 0,
    "errors": 0,
    "versions": {
-    "v1": 800
+    "v1": 721,
+    "v2-slow": 80
    }
   },
   {
@@ -476,7 +469,8 @@
    "degraded": 0,
    "errors": 0,
    "versions": {
-    "v1": 800
+    "v1": 720,
+    "v2-slow": 80
    }
   },
   {
@@ -485,7 +479,8 @@
    "degraded": 0,
    "errors": 0,
    "versions": {
-    "v1": 800
+    "v1": 720,
+    "v2-slow": 80
    }
   },
   {
@@ -494,7 +489,8 @@
    "degraded": 0,
    "errors": 0,
    "versions": {
-    "v1": 800
+    "v1": 720,
+    "v2-slow": 80
    }
   },
   {
@@ -503,7 +499,8 @@
    "degraded": 0,
    "errors": 0,
    "versions": {
-    "v1": 800
+    "v1": 720,
+    "v2-slow": 80
    }
   },
   {
@@ -512,7 +509,8 @@
    "degraded": 0,
    "errors": 0,
    "versions": {
-    "v1": 800
+    "v1": 720,
+    "v2-slow": 80
    }
   },
   {
@@ -521,7 +519,8 @@
    "degraded": 0,
    "errors": 0,
    "versions": {
-    "v1": 800
+    "v1": 720,
+    "v2-slow": 80
    }
   },
   {
@@ -530,7 +529,8 @@
    "degraded": 0,
    "errors": 0,
    "versions": {
-    "v1": 800
+    "v1": 720,
+    "v2-slow": 80
    }
   },
   {
@@ -539,7 +539,8 @@
    "degraded": 0,
    "errors": 0,
    "versions": {
-    "v1": 800
+    "v1": 720,
+    "v2-slow": 80
    }
   },
   {
@@ -548,25 +549,28 @@
    "degraded": 0,
    "errors": 0,
    "versions": {
-    "v1": 800
+    "v1": 720,
+    "v2-slow": 80
    }
   },
   {
    "t": 52,
-   "ok": 800,
+   "ok": 799,
    "degraded": 0,
    "errors": 0,
    "versions": {
-    "v1": 800
+    "v1": 719,
+    "v2-slow": 80
    }
   },
   {
    "t": 53,
-   "ok": 800,
+   "ok": 801,
    "degraded": 0,
    "errors": 0,
    "versions": {
-    "v1": 800
+    "v1": 721,
+    "v2-slow": 80
    }
   },
   {
@@ -575,25 +579,27 @@
    "degraded": 0,
    "errors": 0,
    "versions": {
-    "v1": 800
+    "v1": 720,
+    "v2-slow": 80
    }
   },
   {
    "t": 55,
-   "ok": 791,
-   "degraded": 9,
+   "ok": 799,
+   "degraded": 0,
    "errors": 0,
    "versions": {
-    "v1": 800
+    "v1": 740,
+    "v2-slow": 59
    }
   },
   {
    "t": 56,
-   "ok": 800,
+   "ok": 801,
    "degraded": 0,
    "errors": 0,
    "versions": {
-    "v1": 800
+    "v1": 801
    }
   },
   {
@@ -607,8 +613,8 @@
   },
   {
    "t": 58,
-   "ok": 385,
-   "degraded": 415,
+   "ok": 800,
+   "degraded": 0,
    "errors": 0,
    "versions": {
     "v1": 800
@@ -616,8 +622,8 @@
   },
   {
    "t": 59,
-   "ok": 0,
-   "degraded": 800,
+   "ok": 800,
+   "degraded": 0,
    "errors": 0,
    "versions": {
     "v1": 800
@@ -625,8 +631,8 @@
   },
   {
    "t": 60,
-   "ok": 590,
-   "degraded": 210,
+   "ok": 800,
+   "degraded": 0,
    "errors": 0,
    "versions": {
     "v1": 800
@@ -634,8 +640,8 @@
   },
   {
    "t": 61,
-   "ok": 797,
-   "degraded": 3,
+   "ok": 800,
+   "degraded": 0,
    "errors": 0,
    "versions": {
     "v1": 800
@@ -661,8 +667,8 @@
   },
   {
    "t": 64,
-   "ok": 797,
-   "degraded": 3,
+   "ok": 800,
+   "degraded": 0,
    "errors": 0,
    "versions": {
     "v1": 800
@@ -679,20 +685,20 @@
   },
   {
    "t": 66,
-   "ok": 800,
+   "ok": 799,
    "degraded": 0,
    "errors": 0,
    "versions": {
-    "v1": 800
+    "v1": 799
    }
   },
   {
    "t": 67,
-   "ok": 800,
+   "ok": 801,
    "degraded": 0,
    "errors": 0,
    "versions": {
-    "v1": 800
+    "v1": 801
    }
   },
   {
@@ -733,8 +739,8 @@
   },
   {
    "t": 72,
-   "ok": 624,
-   "degraded": 176,
+   "ok": 800,
+   "degraded": 0,
    "errors": 0,
    "versions": {
     "v1": 800
@@ -742,8 +748,8 @@
   },
   {
    "t": 73,
-   "ok": 368,
-   "degraded": 432,
+   "ok": 794,
+   "degraded": 6,
    "errors": 0,
    "versions": {
     "v1": 800
@@ -751,8 +757,8 @@
   },
   {
    "t": 74,
-   "ok": 722,
-   "degraded": 78,
+   "ok": 800,
+   "degraded": 0,
    "errors": 0,
    "versions": {
     "v1": 800
@@ -769,20 +775,20 @@
   },
   {
    "t": 76,
-   "ok": 757,
-   "degraded": 43,
+   "ok": 799,
+   "degraded": 0,
    "errors": 0,
    "versions": {
-    "v1": 800
+    "v1": 799
    }
   },
   {
    "t": 77,
-   "ok": 800,
+   "ok": 801,
    "degraded": 0,
    "errors": 0,
    "versions": {
-    "v1": 800
+    "v1": 801
    }
   },
   {
@@ -805,20 +811,20 @@
   },
   {
    "t": 80,
-   "ok": 800,
+   "ok": 799,
    "degraded": 0,
    "errors": 0,
    "versions": {
-    "v1": 800
+    "v1": 799
    }
   },
   {
    "t": 81,
-   "ok": 800,
+   "ok": 801,
    "degraded": 0,
    "errors": 0,
    "versions": {
-    "v1": 800
+    "v1": 801
    }
   },
   {
@@ -841,20 +847,20 @@
   },
   {
    "t": 84,
-   "ok": 800,
+   "ok": 799,
    "degraded": 0,
    "errors": 0,
    "versions": {
-    "v1": 800
+    "v1": 799
    }
   },
   {
    "t": 85,
-   "ok": 800,
+   "ok": 801,
    "degraded": 0,
    "errors": 0,
    "versions": {
-    "v1": 800
+    "v1": 801
    }
   },
   {
@@ -895,20 +901,20 @@
   },
   {
    "t": 90,
-   "ok": 800,
+   "ok": 799,
    "degraded": 0,
    "errors": 0,
    "versions": {
-    "v1": 800
+    "v1": 799
    }
   },
   {
    "t": 91,
-   "ok": 800,
+   "ok": 801,
    "degraded": 0,
    "errors": 0,
    "versions": {
-    "v1": 800
+    "v1": 801
    }
   },
   {
@@ -958,20 +964,20 @@
   },
   {
    "t": 97,
-   "ok": 800,
+   "ok": 799,
    "degraded": 0,
    "errors": 0,
    "versions": {
-    "v1": 800
+    "v1": 799
    }
   },
   {
    "t": 98,
-   "ok": 800,
+   "ok": 801,
    "degraded": 0,
    "errors": 0,
    "versions": {
-    "v1": 800
+    "v1": 801
    }
   },
   {
@@ -994,20 +1000,20 @@
   },
   {
    "t": 101,
-   "ok": 800,
+   "ok": 799,
    "degraded": 0,
    "errors": 0,
    "versions": {
-    "v1": 800
+    "v1": 799
    }
   },
   {
    "t": 102,
-   "ok": 800,
+   "ok": 801,
    "degraded": 0,
    "errors": 0,
    "versions": {
-    "v1": 800
+    "v1": 801
    }
   },
   {
@@ -1021,11 +1027,11 @@
   },
   {
    "t": 104,
-   "ok": 800,
+   "ok": 799,
    "degraded": 0,
    "errors": 0,
    "versions": {
-    "v1": 800
+    "v1": 799
    }
   },
   {
@@ -1039,11 +1045,11 @@
   },
   {
    "t": 106,
-   "ok": 800,
+   "ok": 801,
    "degraded": 0,
    "errors": 0,
    "versions": {
-    "v1": 800
+    "v1": 801
    }
   },
   {
@@ -1057,20 +1063,20 @@
   },
   {
    "t": 108,
-   "ok": 800,
+   "ok": 799,
    "degraded": 0,
    "errors": 0,
    "versions": {
-    "v1": 800
+    "v1": 799
    }
   },
   {
    "t": 109,
-   "ok": 800,
+   "ok": 801,
    "degraded": 0,
    "errors": 0,
    "versions": {
-    "v1": 800
+    "v1": 801
    }
   },
   {
@@ -1084,20 +1090,20 @@
   },
   {
    "t": 111,
-   "ok": 800,
+   "ok": 799,
    "degraded": 0,
    "errors": 0,
    "versions": {
-    "v1": 800
+    "v1": 799
    }
   },
   {
    "t": 112,
-   "ok": 800,
+   "ok": 801,
    "degraded": 0,
    "errors": 0,
    "versions": {
-    "v1": 800
+    "v1": 801
    }
   },
   {
@@ -1111,8 +1117,8 @@
   },
   {
    "t": 114,
-   "ok": 655,
-   "degraded": 145,
+   "ok": 800,
+   "degraded": 0,
    "errors": 0,
    "versions": {
     "v1": 800
@@ -1120,8 +1126,8 @@
   },
   {
    "t": 115,
-   "ok": 775,
-   "degraded": 25,
+   "ok": 800,
+   "degraded": 0,
    "errors": 0,
    "versions": {
     "v1": 800
@@ -1129,8 +1135,8 @@
   },
   {
    "t": 116,
-   "ok": 595,
-   "degraded": 205,
+   "ok": 800,
+   "degraded": 0,
    "errors": 0,
    "versions": {
     "v1": 800
@@ -1138,8 +1144,8 @@
   },
   {
    "t": 117,
-   "ok": 280,
-   "degraded": 520,
+   "ok": 800,
+   "degraded": 0,
    "errors": 0,
    "versions": {
     "v1": 800
@@ -1147,20 +1153,20 @@
   },
   {
    "t": 118,
-   "ok": 466,
-   "degraded": 334,
+   "ok": 799,
+   "degraded": 0,
    "errors": 0,
    "versions": {
-    "v1": 800
+    "v1": 799
    }
   },
   {
    "t": 119,
-   "ok": 696,
-   "degraded": 104,
+   "ok": 801,
+   "degraded": 0,
    "errors": 0,
    "versions": {
-    "v1": 800
+    "v1": 801
    }
   }
  ]
