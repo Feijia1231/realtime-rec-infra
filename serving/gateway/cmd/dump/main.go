@@ -2,7 +2,7 @@
 // and writes each response as one JSON line: what the gateway saw (features, trending window,
 // degraded reasons). Used by tools/consistency_check.py to compare online vs offline features.
 //
-//	go run ./cmd/dump -in requests.txt -out responses.jsonl -addr localhost:50052
+//	go run ./cmd/dump -in requests.txt -out responses.jsonl -addr 127.0.0.1:50052
 package main
 
 import (
@@ -23,7 +23,7 @@ import (
 )
 
 func main() {
-	addr := flag.String("addr", "localhost:50051", "gateway address")
+	addr := flag.String("addr", "127.0.0.1:50051", "gateway address (not localhost: ::1 is tried first, ~2 s, Q28)")
 	in := flag.String("in", "", "input file: session_id request_ts_ms per line")
 	out := flag.String("out", "", "output JSON lines")
 	k := flag.Int("k", 200, "candidates to request")

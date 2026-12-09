@@ -37,7 +37,7 @@ EVENTS = 2_000_000
 
 def scrape() -> dict[tuple[str, str], float]:
     """Cumulative histogram buckets and counters from /metrics."""
-    text = urllib.request.urlopen(f"http://localhost:{METRICS}/metrics").read().decode()
+    text = urllib.request.urlopen(f"http://127.0.0.1:{METRICS}/metrics").read().decode()
     out = {}
     for line in text.splitlines():
         if line.startswith(("gateway_stage_seconds_bucket", "gateway_request_seconds_bucket",
@@ -80,7 +80,7 @@ def start_gateway(rank: bool) -> subprocess.Popen:
 
 
 def client(c: int, n: int, ts_rfc: str) -> dict:
-    r = subprocess.run(["go", "run", "./cmd/client", "-addr", f"localhost:{PORT}", "-sessions",
+    r = subprocess.run(["go", "run", "./cmd/client", "-addr", f"127.0.0.1:{PORT}", "-sessions",
                         str(SCRATCH / "sessions.txt"), "-ts", ts_rfc, "-k", "200", "-n", str(n), "-c", str(c)],
                        cwd=GW, check=True, capture_output=True, text=True)
     line = r.stdout.strip().splitlines()[-1]

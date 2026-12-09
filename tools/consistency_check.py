@@ -138,7 +138,7 @@ def main() -> None:
                           cwd=GW, stdout=(SCRATCH / "gateway.log").open("w"), stderr=subprocess.STDOUT)
     try:
         time.sleep(3)  # 64 warm connections
-        subprocess.run(["go", "run", "./cmd/dump", "-addr", "localhost:50052", "-in", str(req),
+        subprocess.run(["go", "run", "./cmd/dump", "-addr", "127.0.0.1:50052", "-in", str(req),
                         "-out", str(SCRATCH / "responses.jsonl"), "-debug"], cwd=GW, check=True)
     finally:
         gw.terminate()

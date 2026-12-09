@@ -27,7 +27,7 @@ import (
 )
 
 func main() {
-	addr := flag.String("addr", "localhost:50051", "gateway address")
+	addr := flag.String("addr", "127.0.0.1:50051", "gateway address (not localhost: ::1 is tried first, ~2 s, Q28)")
 	session := flag.Int64("session", 0, "session_id")
 	sessionsFile := flag.String("sessions", "", "file with one session_id per line; each request picks one at random")
 	ts := flag.String("ts", "", "request time, RFC3339 (UTC); empty = live (gateway wall clock)")

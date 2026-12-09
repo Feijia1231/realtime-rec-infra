@@ -2,7 +2,7 @@
 // going on errors: it counts them per second, so a rolling update or a rollout can be watched
 // from the client's side (design: docs/design-questions.md Q28).
 //
-//	go run ./cmd/soak -addr localhost:50061 -sessions s.txt -ts 2022-08-01T09:56:25Z -rate 200 -duration 60s
+//	go run ./cmd/soak -addr 127.0.0.1:50061 -sessions s.txt -ts 2022-08-01T09:56:25Z -rate 200 -duration 60s
 //
 // Output: one line per second (t, ok, degraded, errors by gRPC code), then a JSON summary.
 package main
@@ -35,7 +35,7 @@ type second struct {
 }
 
 func main() {
-	addr := flag.String("addr", "localhost:50061", "gateway address")
+	addr := flag.String("addr", "127.0.0.1:50061", "gateway address")
 	sessionsFile := flag.String("sessions", "", "file with one session_id per line")
 	ts := flag.String("ts", "", "request time, RFC3339 (UTC); empty = live")
 	k := flag.Int("k", 200, "candidates")
