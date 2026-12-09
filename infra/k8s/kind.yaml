@@ -1,0 +1,11 @@
+# Local cluster (Q28): one node; host ports reach NodePort services directly (no port-forward,
+# so load goes through kube-proxy and the Service like real traffic).
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: rri
+nodes:
+  - role: control-plane
+    extraPortMappings:
+      - {containerPort: 30051, hostPort: 50061}  # gateway gRPC
+      - {containerPort: 30102, hostPort: 9110}   # gateway metrics (one pod at a time)
+      - {containerPort: 30379, hostPort: 16379}  # Redis, for seeding only

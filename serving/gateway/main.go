@@ -18,6 +18,8 @@ import (
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"github.com/redis/go-redis/v9"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/health"
+	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 
 	pb "github.com/Feijia1231/realtime-rec-infra/serving/gateway/recpb"
 )
@@ -85,15 +87,22 @@ func main() {
 	}
 	g := grpc.NewServer()
 	pb.RegisterRecommenderServer(g, s)
+	// Readiness (Q28): only this pod's own state. Models are loaded above (or we exited), so
+	// once listening the pod can serve; Redis is deliberately not checked (shared by every pod).
+	hs := health.NewServer()
+	healthpb.RegisterHealthServer(g, hs)
 
 	mux := http.NewServeMux()
 	mux.Handle("/metrics", promhttp.Handler())
+	// Liveness: the process responds. No dependency checks: restarting does not fix Redis.
+	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok")) })
 	go func() { log.Println(http.ListenAndServe(*metricsAddr, mux)) }()
 
 	go func() {
 		ch := make(chan os.Signal, 1)
 		signal.Notify(ch, syscall.SIGINT, syscall.SIGTERM)
 		<-ch
+		hs.Shutdown() // NOT_SERVING: stop being picked for new connections while draining
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		go func() { <-ctx.Done(); g.Stop() }()
@@ -101,6 +110,7 @@ func main() {
 	}()
 
 	log.Printf("gateway on %s, metrics on %s, redis %s db %d, timeout %s", *addr, *metricsAddr, *redisAddr, *redisDB, *redisTimeout)
+	hs.SetServingStatus("", healthpb.HealthCheckResponse_SERVING)
 	if err := g.Serve(lis); err != nil {
 		log.Fatal(err)
 	}

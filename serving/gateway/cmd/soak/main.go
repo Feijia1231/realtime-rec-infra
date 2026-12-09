@@ -1,0 +1,153 @@
+// Command soak sends requests at a fixed rate for a fixed time and, unlike cmd/client, keeps
+// going on errors: it counts them per second, so a rolling update or a rollout can be watched
+// from the client's side (design: docs/design-questions.md Q28).
+//
+//	go run ./cmd/soak -addr localhost:50061 -sessions s.txt -ts 2022-08-01T09:56:25Z -rate 200 -duration 60s
+//
+// Output: one line per second (t, ok, degraded, errors by gRPC code), then a JSON summary.
+package main
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"log"
+	"math/rand"
+	"os"
+	"sort"
+	"strconv"
+	"sync"
+	"time"
+
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/status"
+
+	pb "github.com/Feijia1231/realtime-rec-infra/serving/gateway/recpb"
+)
+
+type second struct {
+	ok, degraded int
+	errs         map[string]int
+	lat          []time.Duration
+}
+
+func main() {
+	addr := flag.String("addr", "localhost:50061", "gateway address")
+	sessionsFile := flag.String("sessions", "", "file with one session_id per line")
+	ts := flag.String("ts", "", "request time, RFC3339 (UTC); empty = live")
+	k := flag.Int("k", 200, "candidates")
+	rate := flag.Int("rate", 200, "requests per second")
+	duration := flag.Duration("duration", 60*time.Second, "how long to send")
+	conns := flag.Int("conns", 4, "gRPC connections (each pinned to one pod by the Service)")
+	timeout := flag.Duration("timeout", time.Second, "per-request deadline")
+	flag.Parse()
+
+	ids := readIDs(*sessionsFile)
+	var reqTs int64
+	if *ts != "" {
+		t, err := time.Parse(time.RFC3339, *ts)
+		if err != nil {
+			log.Fatal(err)
+		}
+		reqTs = t.UnixMilli()
+	}
+	clients := make([]pb.RecommenderClient, *conns)
+	for i := range clients {
+		cc, err := grpc.NewClient(*addr, grpc.WithTransportCredentials(insecure.NewCredentials()))
+		if err != nil {
+			log.Fatal(err)
+		}
+		defer cc.Close()
+		clients[i] = pb.NewRecommenderClient(cc)
+	}
+
+	n := int(duration.Seconds())
+	secs := make([]second, n)
+	for i := range secs {
+		secs[i].errs = map[string]int{}
+	}
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	start := time.Now()
+	interval := time.Second / time.Duration(*rate)
+	for i := 0; ; i++ {
+		at := start.Add(time.Duration(i) * interval) // open loop: a slow server does not slow the sender
+		if at.Sub(start) >= *duration {
+			break
+		}
+		time.Sleep(time.Until(at))
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			ctx, cancel := context.WithTimeout(context.Background(), *timeout)
+			defer cancel()
+			t0 := time.Now()
+			resp, err := clients[i%len(clients)].Recommend(ctx, &pb.RecommendRequest{
+				SessionId: ids[rand.Intn(len(ids))], RequestTs: reqTs, K: int32(*k)})
+			lat := time.Since(t0)
+			s := int(t0.Sub(start).Seconds())
+			if s >= n {
+				s = n - 1
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			switch {
+			case err != nil:
+				secs[s].errs[status.Code(err).String()]++
+			case resp.Degraded:
+				secs[s].degraded++
+			default:
+				secs[s].ok++
+			}
+			if err == nil {
+				secs[s].lat = append(secs[s].lat, lat)
+			}
+		}(i)
+	}
+	wg.Wait()
+
+	total := map[string]int{}
+	var all []time.Duration
+	for t, s := range secs {
+		e, _ := json.Marshal(s.errs)
+		fmt.Printf("t=%d ok=%d degraded=%d errors=%s\n", t, s.ok, s.degraded, e)
+		total["ok"] += s.ok
+		total["degraded"] += s.degraded
+		for c, v := range s.errs {
+			total["error_"+c] += v
+		}
+		all = append(all, s.lat...)
+	}
+	sort.Slice(all, func(a, b int) bool { return all[a] < all[b] })
+	q := func(p float64) string {
+		if len(all) == 0 {
+			return ""
+		}
+		return all[int(p*float64(len(all)-1))].String()
+	}
+	out, _ := json.Marshal(map[string]any{"rate": *rate, "seconds": n, "conns": *conns, "counts": total,
+		"p50": q(0.5), "p99": q(0.99), "max": q(1)})
+	fmt.Println(string(out))
+}
+
+func readIDs(path string) []int64 {
+	f, err := os.Open(path)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer f.Close()
+	var ids []int64
+	sc := bufio.NewScanner(f)
+	for sc.Scan() {
+		if v, err := strconv.ParseInt(sc.Text(), 10, 64); err == nil {
+			ids = append(ids, v)
+		}
+	}
+	if len(ids) == 0 {
+		log.Fatalf("no session ids in %s", path)
+	}
+	return ids
+}
