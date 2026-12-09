@@ -893,3 +893,19 @@ Final runs (in-cluster client, 800 req/s, grace from first traffic; `eval/result
 
 - Trade-off made visible by the grace change: with the grace from Ready the slow canary was rolled back after 25.6 s having served 2.5% of requests; with the grace from first traffic after 40.7 s and 5.1%. A later judgement on warm pods costs more exposure to a bad version; at 10% canary traffic, each extra second is ~80 requests here.
 - What a canary catches that the Q29 flag cannot: a binary that does not start (5.6 s, nobody served) and a slower binary for all requests. What it costs: a new pod is invisible to existing connections until they re-resolve, so the client side (round_robin + connection age, or a mesh) is part of the release design, not a detail.
+
+## Q31. Position-aware metrics: does the generative channel move answers up, or only into the top 20? (status: measured 2026-12-09 Beijing time)
+
+recall@20 (OTTO's metric) only asks whether an answer is in the top 20. Added `eval/rank_metrics.py`: MRR@20 (1 / rank of the first answer) and NDCG@20 (binary relevance, ideal = min(20, answers) answers at the top), averaged per session, paired between the two rankers of the README table (baseline `ranker_baseh100` vs generative channel `ranker_genBh100`, servable features), paired se as in Q20. Choices made without a design round (your call "加 MRR/NDCG"): binary relevance (an order is not weighted above a click within its own target); session average, not OTTO's pooled ratio.
+
+| week-4, 100,000 sessions | clicks | carts | orders |
+|---|---|---|---|
+| MRR@20 baseline -> gen | 0.2377 -> 0.2383 (+0.0006, z 3.3) | 0.3834 -> 0.3847 (+0.0013, z 3.7) | 0.5886 -> 0.5903 (+0.0017, z 1.1, not significant) |
+| NDCG@20 baseline -> gen | 0.2723 -> 0.2743 (+0.0020, z 9.8) | 0.3520 -> 0.3554 (+0.0034, z 8.8) | 0.5436 -> 0.5492 (+0.0056, z 5.6) |
+| answers in both top 20: mean rank baseline / gen | 3.62 / 3.59 (n 37,214) | 3.58 / 3.62 (n 10,826) | 2.79 / 2.87 (n 8,587; +0.08, se 0.016) |
+| answers only in gen's top 20 / only in baseline's | 1,646 / 979 | 644 / 311 | 417 / 102 |
+| rank of the gen-only answers: median, share in top 5 | 15, 3.9% | 14, 8.9% | 6, 44% |
+
+- Answer: **the gain is new answers, mostly low in the list, not answers moved up.** Answers both rankers find sit at the same rank (clicks -0.04, carts +0.04; orders +0.08 lower, z ~5: slightly worse). New answers for clicks and carts land around rank 14-15, so they count fully in recall@20 but little in MRR (+0.0006 for clicks, about 1/40 of the recall gain in relative terms) and somewhat in NDCG.
+- Orders are the exception: the 417 new order answers have median rank 6 and 44% are in the top 5; that is where the channel matters to a user who looks at the first few items.
+- For a product with a short visible list (say 5 slots), the claim "+1.9 points recall@20 on orders" overstates clicks and carts and roughly holds for orders. MRR/NDCG next to recall is now part of reporting a ranking change.

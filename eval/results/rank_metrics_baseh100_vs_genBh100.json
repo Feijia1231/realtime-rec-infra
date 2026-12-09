@@ -1,0 +1,100 @@
+{
+ "A": "eval/results/ranker_baseh100_top20.parquet",
+ "B": "eval/results/ranker_genBh100_top20.parquet",
+ "k": 20,
+ "results": {
+  "clicks": {
+   "sessions": 98044,
+   "mrr@20": {
+    "A": 0.2377,
+    "B": 0.2383,
+    "diff": 0.0006,
+    "se_paired": 0.0002,
+    "z": 3.3
+   },
+   "ndcg@20": {
+    "A": 0.2723,
+    "B": 0.2743,
+    "diff": 0.002,
+    "se_paired": 0.0002,
+    "z": 9.8
+   },
+   "answers_in_both_top20": 37214,
+   "mean_rank_in_both": {
+    "A": 3.62,
+    "B": 3.59,
+    "diff": -0.04,
+    "se": 0.009
+   },
+   "answers_only_in_A": 979,
+   "answers_only_in_B": 1646,
+   "rank_of_answers_only_in_B": {
+    "mean": 13.98,
+    "median": 15.0,
+    "share_in_top5": 0.039
+   }
+  },
+  "carts": {
+   "sessions": 17197,
+   "mrr@20": {
+    "A": 0.3834,
+    "B": 0.3847,
+    "diff": 0.0013,
+    "se_paired": 0.0003,
+    "z": 3.7
+   },
+   "ndcg@20": {
+    "A": 0.352,
+    "B": 0.3554,
+    "diff": 0.0034,
+    "se_paired": 0.0004,
+    "z": 8.8
+   },
+   "answers_in_both_top20": 10826,
+   "mean_rank_in_both": {
+    "A": 3.58,
+    "B": 3.62,
+    "diff": 0.04,
+    "se": 0.02
+   },
+   "answers_only_in_A": 311,
+   "answers_only_in_B": 644,
+   "rank_of_answers_only_in_B": {
+    "mean": 13.25,
+    "median": 14.0,
+    "share_in_top5": 0.089
+   }
+  },
+  "orders": {
+   "sessions": 7747,
+   "mrr@20": {
+    "A": 0.5886,
+    "B": 0.5903,
+    "diff": 0.0017,
+    "se_paired": 0.0015,
+    "z": 1.1
+   },
+   "ndcg@20": {
+    "A": 0.5436,
+    "B": 0.5492,
+    "diff": 0.0056,
+    "se_paired": 0.001,
+    "z": 5.6
+   },
+   "answers_in_both_top20": 8587,
+   "mean_rank_in_both": {
+    "A": 2.79,
+    "B": 2.87,
+    "diff": 0.08,
+    "se": 0.016
+   },
+   "answers_only_in_A": 102,
+   "answers_only_in_B": 417,
+   "rank_of_answers_only_in_B": {
+    "mean": 8.22,
+    "median": 6.0,
+    "share_in_top5": 0.444
+   }
+  }
+ }
+}
