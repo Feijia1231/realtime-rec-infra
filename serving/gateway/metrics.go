@@ -45,6 +45,9 @@ var (
 		Buckets: []float64{.0005, .001, .0015, .002, .0025, .003, .004, .005, .006, .008, .01, .0125, .015,
 			.02, .025, .03, .04, .05, .075, .1, .25, 1},
 	}, []string{"arm"})
+	buildInfo = promauto.NewGaugeVec(prometheus.GaugeOpts{
+		Name: "gateway_build_info", Help: "1, labelled with the serving version (Q30).",
+	}, []string{"version"})
 	parseErrors = promauto.NewCounterVec(prometheus.CounterOpts{
 		Name: "gateway_parse_errors_total", Help: "Malformed or missing session fields read from Redis.",
 	}, []string{"field"})

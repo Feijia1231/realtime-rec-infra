@@ -20,6 +20,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/health"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
+	"google.golang.org/grpc/keepalive"
 
 	pb "github.com/Feijia1231/realtime-rec-infra/serving/gateway/recpb"
 )
@@ -48,6 +49,9 @@ func main() {
 	rolloutFlag := flag.String("rollout-flag", "", "Redis key with the generative channel's rollout percentage (Q29); empty: on for everyone")
 	flagRefresh := flag.Duration("flag-refresh", time.Second, "re-read the rollout percentage after this")
 	treatDelay := flag.Duration("treatment-delay", 0, "experiment only: extra latency on the treatment path (Q29 bad version)")
+	maxConnAge := flag.Duration("max-conn-age", 0, "close client connections after this so load rebalances (Q30); 0: never. 30s measured harmful with the host client, see Q30")
+	version := flag.String("version", "dev", "version reported in responses and gateway_build_info (Q30)")
+	extraLatency := flag.Duration("extra-latency", 0, "experiment only: extra latency on every request (Q30 slow canary)")
 	rankTop := flag.Int("rank-top", 20, "length of each ranked list")
 	brRatio := flag.Float64("breaker-ratio", 0.5, "open the Redis breaker when this share of calls fails ...")
 	brMinCalls := flag.Int("breaker-min-calls", 20, "... over at least this many calls ...")
@@ -83,13 +87,24 @@ func main() {
 	s := &server{rankBase: rb, rankGen: rg, rankTop: *rankTop, rdb: rdb, br: br, trending: newTrendingCache(rdb, br, *trendingN, *trendingTTL, *redisTimeout),
 		covis:    &covisStore{rdb: rdb, br: br, refresh: *covisRefresh, nOut: *covisN},
 		genQuota: *genQuota, redisTimeout: *redisTimeout, defaultK: *k,
-		flag: &flagStore{rdb: rdb, key: *rolloutFlag, refresh: *flagRefresh}, treatDelay: *treatDelay}
+		flag: &flagStore{rdb: rdb, key: *rolloutFlag, refresh: *flagRefresh}, treatDelay: *treatDelay,
+		version: *version, extraLatency: *extraLatency}
+	buildInfo.WithLabelValues(*version).Set(1)
 
 	lis, err := net.Listen("tcp", *addr)
 	if err != nil {
 		log.Fatal(err)
 	}
-	g := grpc.NewServer()
+	// Q30: long-lived gRPC connections stay on the pod they first reached, so a pod added later
+	// (a canary, a scale-up) gets no traffic from existing clients. After -max-conn-age the
+	// server asks the client to reconnect (GOAWAY; in-flight calls finish within the grace),
+	// and the new connection lands wherever the Service sends it.
+	var gopts []grpc.ServerOption
+	if *maxConnAge > 0 {
+		gopts = append(gopts, grpc.KeepaliveParams(keepalive.ServerParameters{
+			MaxConnectionAge: *maxConnAge, MaxConnectionAgeGrace: 10 * time.Second}))
+	}
+	g := grpc.NewServer(gopts...)
 	pb.RegisterRecommenderServer(g, s)
 	// Readiness (Q28): only this pod's own state. Models are loaded above (or we exited), so
 	// once listening the pod can serve; Redis is deliberately not checked (shared by every pod).
@@ -114,6 +129,12 @@ func main() {
 	}()
 
 	log.Printf("gateway on %s, metrics on %s, redis %s db %d, timeout %s", *addr, *metricsAddr, *redisAddr, *redisDB, *redisTimeout)
+	// Q30 warm-up before Ready: the trending window and the covis version a first request
+	// needs. Errors are ignored: Redis is shared and must not decide readiness (Q28).
+	wctx, wcancel := context.WithTimeout(context.Background(), time.Second)
+	s.trending.get(wctx, lastClosedWindowEnd(time.Now().UnixMilli()))
+	s.covis.currentVersion(wctx)
+	wcancel()
 	hs.SetServingStatus("", healthpb.HealthCheckResponse_SERVING)
 	if err := g.Serve(lis); err != nil {
 		log.Fatal(err)

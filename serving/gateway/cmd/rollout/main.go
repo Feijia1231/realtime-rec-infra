@@ -228,7 +228,14 @@ func main() {
 	window := flag.Duration("window", 30*time.Second, "judgement window")
 	tick := flag.Duration("tick", 5*time.Second, "scrape interval")
 	minN := flag.Float64("min-n", 200, "treatment (and control) requests needed in the window to judge")
-	maxStage := flag.Duration("max-stage", 5*time.Minute, "give up (roll back) if a stage cannot be judged for this long")
+	mode := flag.String("mode", "flag", "flag: ramp the generative channel's flag (Q29); canary: judge gateway-canary pods (Q30)")
+	canaryDeploy := flag.String("canary", "gateway-canary", "canary Deployment (mode canary)")
+	stableDeploy := flag.String("stable", "gateway", "stable Deployment, receives the canary's spec on promotion")
+	selector := flag.String("selector", "app=gateway", "pods of both tracks (label track=canary|stable)")
+	readyTimeout := flag.Duration("ready-timeout", 60*time.Second, "canary must be Ready within this")
+	grace := flag.Duration("grace", 15*time.Second, "canary warm-up after Ready, not judged")
+	eventsKey := flag.String("events", "rollout:events", "Redis list for events")
+	maxStage := flag.Duration("max-stage", 5*time.Minute, "give up (roll back) if a stage / the canary cannot be judged for this long")
 	flag.Parse()
 
 	var stages []int
@@ -249,9 +256,15 @@ func main() {
 			return
 		}
 		fmt.Println(string(b))
-		if err := rdb.RPush(ctx, "rollout:events", b).Err(); err != nil {
+		if err := rdb.RPush(ctx, *eventsKey, b).Err(); err != nil {
 			log.Println("events:", err)
 		}
+	}
+	if *mode == "canary" {
+		runCanary(canaryConfig{canary: *canaryDeploy, stable: *stableDeploy, selector: *selector,
+			metricsPort: *metricsPort, readyTimeout: *readyTimeout, grace: *grace,
+			hold: *hold, window: *window, tick: *tick, minN: *minN, maxWait: *maxStage}, emit)
+		return
 	}
 	setPct := func(p int) {
 		if err := rdb.Set(ctx, *flagKey, p, 0).Err(); err != nil {

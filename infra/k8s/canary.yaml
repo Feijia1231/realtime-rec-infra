@@ -1,0 +1,46 @@
+# Q30: canary controller. Least privilege: read pods; read both gateway Deployments; patch only
+# the stable one (promotion) and only the canary's scale (rollback).
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: canary-controller}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: canary-controller}
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list]
+  - apiGroups: [apps]
+    resources: [deployments]
+    resourceNames: [gateway, gateway-canary]
+    verbs: [get, patch]
+  - apiGroups: [apps]
+    resources: [deployments/scale]
+    resourceNames: [gateway-canary]
+    verbs: [get, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: canary-controller}
+subjects: [{kind: ServiceAccount, name: canary-controller}]
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: canary-controller}
+---
+apiVersion: batch/v1
+kind: Job
+metadata: {name: canary}
+spec:
+  backoffLimit: 0
+  template:
+    spec:
+      serviceAccountName: canary-controller
+      restartPolicy: Never
+      containers:
+        - name: canary
+          image: rri-rollout:dev
+          args: ["-mode", "canary", "-redis-addr", "redis:6379", "-events", "canary:events",
+                 "-ready-timeout", "60s", "-grace", "15s", "-hold", "30s", "-window", "30s",
+                 "-tick", "5s", "-min-n", "200", "-max-stage", "120s"]
+          resources:
+            requests: {cpu: 100m, memory: 32Mi}
+            limits: {memory: 64Mi}

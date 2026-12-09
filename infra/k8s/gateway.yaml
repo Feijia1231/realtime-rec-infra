@@ -1,16 +1,17 @@
-# Gateway (Q28). Images are set by tools/k8s_up.sh (kind load, no registry).
+# Gateway (Q28), the stable track (Q30). Images are set by tools/k8s_up.sh (kind load, no registry).
+# 9 stable pods + 1 canary pod (gateway-canary.yaml) give the canary ~10% of connections.
 apiVersion: apps/v1
 kind: Deployment
 metadata: {name: gateway}
 spec:
-  replicas: 2
-  selector: {matchLabels: {app: gateway}}
+  replicas: 9
+  selector: {matchLabels: {app: gateway, track: stable}}
   strategy:
     type: RollingUpdate
     rollingUpdate: {maxSurge: 1, maxUnavailable: 0}  # never below 2 serving pods during an update
   minReadySeconds: 5
   template:
-    metadata: {labels: {app: gateway}}
+    metadata: {labels: {app: gateway, track: stable}}
     spec:
       terminationGracePeriodSeconds: 30
       initContainers:
@@ -22,7 +23,8 @@ spec:
           image: rri-gateway:dev
           args: ["-redis-addr", "redis:6379", "-redis-db", "0", "-k", "200",
                  "-rank-base", "/models/base", "-rank-gen", "/models/gen",
-                 "-rollout-flag", "flag:gen_pct"]  # Q29: generative channel behind a percentage
+                 "-rollout-flag", "flag:gen_pct",  # Q29: generative channel behind a percentage
+                 "-version", "v1"]
           ports:
             - {name: grpc, containerPort: 50051}
             - {name: metrics, containerPort: 9102}
@@ -38,7 +40,7 @@ spec:
             # keep serving while the endpoint removal reaches kube-proxy, then SIGTERM drains
             preStop: {sleep: {seconds: 5}}
           resources:
-            requests: {cpu: "1", memory: 128Mi}
+            requests: {cpu: 500m, memory: 128Mi}
             limits: {memory: 256Mi}
           volumeMounts: [{name: models, mountPath: /models, readOnly: true}]
       volumes:

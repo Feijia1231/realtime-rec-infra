@@ -117,3 +117,9 @@ idempotent instead of trying to get exactly-once from Redis. See design-question
   - Why: the pod spec then pins (gateway image, model image) together, so `kubectl rollout undo` restores both; with hostPath, files could change under running pods and a rollback would not restore them.
   - Cost: one small image per model pair (4 MB); the gateway image stays code only (decided 12/8 for CI).
 - Smaller choices (mine): 2 replicas, maxSurge 1 / maxUnavailable 0 (never fewer than 2 serving pods during an update); preStop sleep 5 s so the endpoint removal reaches kube-proxy before draining; gateway memory limit 256 Mi (measured ~40 MB resident); Redis maxmemory 2gb, `volatile-lru` as decided 12/8, limit 3 Gi for a snapshot's copy-on-write.
+
+## 2026-12-09: use the freed day for canary deployments and consumer restart, not DPO or Ray (Beijing time)
+
+- Decision (my recommendation, your OK): the project ran about a day ahead (CI done 12/8, README 12/9). Spend it on (1) canary Deployments for new binaries, closing the gap left in Q29 ("flags for features, canaries for binaries"), estimate 3-5 h; (2) static group membership for the generative consumer, to remove the ~35 s restart gap of Q21, estimate ~1 h; (3) if time remains, 1-2 h locating the generative consumer's throughput bottleneck (490 vs 900 events/s), measuring only.
+- Not doing: DPO alignment of the generative model (1-1.5 days with re-backfill and ranker retraining, gain uncertain, adds modeling depth the target roles weigh less; the resume already has RL post-training) and Ray (one laptop cannot show what Ray is for).
+- Estimates are estimates, not measured. The A/B design note and the 12/11 retro stay in the plan.

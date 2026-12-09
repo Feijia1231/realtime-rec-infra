@@ -93,4 +93,6 @@ message RecommendResponse {
   // Q29 rollout arm of this session: "treatment" (generative channel on) or "control".
   // Without a rollout flag configured every session is "treatment".
   string arm = 16;
+  // Q30: the serving binary's version (-version), so a client can tell canary from stable.
+  string version = 17;
 }

@@ -93,7 +93,7 @@ def main() -> None:
     summary = json.loads(lines[-1])
     per_sec = []
     for ln in lines[:-1]:
-        m = re.match(r"t=(\d+) ok=(\d+) degraded=(\d+) treatment=(\d+) errors=(.*)", ln)
+        m = re.match(r"t=(\d+) ok=(\d+) degraded=(\d+) treatment=(\d+) errors=(\{.*?\})", ln)
         if m:
             errs = sum(json.loads(m.group(5)).values())
             per_sec.append({"t": int(m.group(1)), "ok": int(m.group(2)), "degraded": int(m.group(3)),

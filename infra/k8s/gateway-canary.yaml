@@ -1,0 +1,43 @@
+# Q30: the canary track. Same pod spec as gateway.yaml except the track label, one replica, and
+# whatever image / models / args the new version brings (set by tools/canary_experiment.py).
+# The Service `gateway` selects app=gateway, so it sends this pod its share of connections.
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: gateway-canary}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: gateway, track: canary}}
+  template:
+    metadata: {labels: {app: gateway, track: canary}}
+    spec:
+      terminationGracePeriodSeconds: 30
+      initContainers:
+        - name: models
+          image: rri-models:baseh100-genBh100
+          volumeMounts: [{name: models, mountPath: /shared}]
+      containers:
+        - name: gateway
+          image: rri-gateway:dev
+          args: ["-redis-addr", "redis:6379", "-redis-db", "0", "-k", "200",
+                 "-rank-base", "/models/base", "-rank-gen", "/models/gen",
+                 "-rollout-flag", "flag:gen_pct", "-version", "v2"]
+          ports:
+            - {name: grpc, containerPort: 50051}
+            - {name: metrics, containerPort: 9102}
+          readinessProbe:
+            grpc: {port: 50051}
+            periodSeconds: 2
+            failureThreshold: 1
+          livenessProbe:
+            httpGet: {path: /healthz, port: metrics}
+            periodSeconds: 10
+            failureThreshold: 3
+          lifecycle:
+            preStop: {sleep: {seconds: 5}}
+          resources:
+            requests: {cpu: 500m, memory: 128Mi}
+            limits: {memory: 256Mi}
+          volumeMounts: [{name: models, mountPath: /models, readOnly: true}]
+      volumes:
+        - name: models
+          emptyDir: {}

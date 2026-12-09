@@ -473,7 +473,9 @@ type RecommendResponse struct {
 	FeatureNames []string `protobuf:"bytes,15,rep,name=feature_names,json=featureNames,proto3" json:"feature_names,omitempty"` // only with debug_features
 	// Q29 rollout arm of this session: "treatment" (generative channel on) or "control".
 	// Without a rollout flag configured every session is "treatment".
-	Arm           string `protobuf:"bytes,16,opt,name=arm,proto3" json:"arm,omitempty"`
+	Arm string `protobuf:"bytes,16,opt,name=arm,proto3" json:"arm,omitempty"`
+	// Q30: the serving binary's version (-version), so a client can tell canary from stable.
+	Version       string `protobuf:"bytes,17,opt,name=version,proto3" json:"version,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -620,6 +622,13 @@ func (x *RecommendResponse) GetArm() string {
 	return ""
 }
 
+func (x *RecommendResponse) GetVersion() string {
+	if x != nil {
+		return x.Version
+	}
+	return ""
+}
+
 var File_rec_proto protoreflect.FileDescriptor
 
 const file_rec_proto_rawDesc = "" +
@@ -665,7 +674,7 @@ const file_rec_proto_rawDesc = "" +
 	"\x04hour\x18\x01 \x01(\x05R\x04hour\x12\x18\n" +
 	"\aweekday\x18\x02 \x01(\x05R\aweekday\x12\x1d\n" +
 	"\n" +
-	"is_weekend\x18\x03 \x01(\bR\tisWeekend\"\xd5\x04\n" +
+	"is_weekend\x18\x03 \x01(\bR\tisWeekend\"\xef\x04\n" +
 	"\x11RecommendResponse\x121\n" +
 	"\n" +
 	"candidates\x18\x01 \x03(\v2\x11.rec.v1.CandidateR\n" +
@@ -687,7 +696,8 @@ const file_rec_proto_rawDesc = "" +
 	"\franked_carts\x18\r \x03(\x03R\vrankedCarts\x12#\n" +
 	"\rranked_orders\x18\x0e \x03(\x03R\frankedOrders\x12#\n" +
 	"\rfeature_names\x18\x0f \x03(\tR\ffeatureNames\x12\x10\n" +
-	"\x03arm\x18\x10 \x01(\tR\x03arm*j\n" +
+	"\x03arm\x18\x10 \x01(\tR\x03arm\x12\x18\n" +
+	"\aversion\x18\x11 \x01(\tR\aversion*j\n" +
 	"\x06Source\x12\x16\n" +
 	"\x12SOURCE_UNSPECIFIED\x10\x00\x12\x11\n" +
 	"\rSOURCE_RECENT\x10\x01\x12\x13\n" +

@@ -27,6 +27,8 @@ type server struct {
 	redisTimeout time.Duration // one budget for all Redis calls of a request
 	flag         *flagStore    // Q29: rollout percentage of the generative channel
 	treatDelay   time.Duration // Q29 experiment only: extra latency on the treatment path ("bad version")
+	version      string        // Q30: reported in every response
+	extraLatency time.Duration // Q30 experiment only: extra latency on every request (slow canary)
 	defaultK     int
 }
 
@@ -196,6 +198,9 @@ func (s *server) Recommend(ctx context.Context, req *pb.RecommendRequest) (resp 
 	if arm == "treatment" && s.treatDelay > 0 {
 		time.Sleep(s.treatDelay)
 	}
+	if s.extraLatency > 0 {
+		time.Sleep(s.extraLatency)
+	}
 	if ranker == "none" {
 		for t := range ranked {
 			for i := 0; i < min(s.rankTop, len(cands)); i++ {
@@ -216,6 +221,7 @@ func (s *server) Recommend(ctx context.Context, req *pb.RecommendRequest) (resp 
 		GenVersion:      genVersion,
 		Ranker:          ranker,
 		Arm:             arm,
+		Version:         s.version,
 		RankedClicks:    ranked[0],
 		RankedCarts:     ranked[1],
 		RankedOrders:    ranked[2],

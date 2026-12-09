@@ -31,7 +31,8 @@ import (
 
 type second struct {
 	ok, degraded int
-	treatment    int // successful responses served by the rollout's treatment arm (Q29)
+	treatment    int            // successful responses served by the rollout's treatment arm (Q29)
+	versions     map[string]int // successful responses by serving version (Q30)
 	errs         map[string]int
 	lat          []time.Duration
 }
@@ -70,6 +71,7 @@ func main() {
 	secs := make([]second, n)
 	for i := range secs {
 		secs[i].errs = map[string]int{}
+		secs[i].versions = map[string]int{}
 	}
 	var mu sync.Mutex
 	var wg sync.WaitGroup
@@ -109,6 +111,7 @@ func main() {
 				if resp.Arm == "treatment" {
 					secs[s].treatment++
 				}
+				secs[s].versions[resp.Version]++
 			}
 		}(i)
 	}
@@ -118,7 +121,11 @@ func main() {
 	var all []time.Duration
 	for t, s := range secs {
 		e, _ := json.Marshal(s.errs)
-		fmt.Printf("t=%d ok=%d degraded=%d treatment=%d errors=%s\n", t, s.ok, s.degraded, s.treatment, e)
+		v, _ := json.Marshal(s.versions)
+		fmt.Printf("t=%d ok=%d degraded=%d treatment=%d errors=%s versions=%s\n", t, s.ok, s.degraded, s.treatment, e, v)
+		for name, c := range s.versions {
+			total["version_"+name] += c
+		}
 		total["treatment"] += s.treatment
 		total["ok"] += s.ok
 		total["degraded"] += s.degraded
