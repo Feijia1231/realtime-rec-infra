@@ -123,3 +123,12 @@ idempotent instead of trying to get exactly-once from Redis. See design-question
 - Decision (my recommendation, your OK): the project ran about a day ahead (CI done 12/8, README 12/9). Spend it on (1) canary Deployments for new binaries, closing the gap left in Q29 ("flags for features, canaries for binaries"), estimate 3-5 h; (2) static group membership for the generative consumer, to remove the ~35 s restart gap of Q21, estimate ~1 h; (3) if time remains, 1-2 h locating the generative consumer's throughput bottleneck (490 vs 900 events/s), measuring only.
 - Not doing: DPO alignment of the generative model (1-1.5 days with re-backfill and ranker retraining, gain uncertain, adds modeling depth the target roles weigh less; the resume already has RL post-training) and Ray (one laptop cannot show what Ray is for).
 - Estimates are estimates, not measured. The A/B design note and the 12/11 retro stay in the plan.
+
+## Static group membership for the generative consumer: not built (2026-12-09 Beijing time)
+
+- Decision (your call): skip it; one line in the README's known limitations instead.
+- Why: the release story (rolling update, readiness, flag ramp, canary with automatic rollback) is already built and
+  measured (Q28-Q30); static membership would add one detail to it for ~1 h, and the trade-off can be explained without
+  a new number: a restart within `session.timeout.ms` keeps its partitions without a rebalance, but a consumer that
+  really died is noticed only after that timeout. Duplicate `group.instance.id` values fence the older member, so
+  ids would come from StatefulSet pod names. Time goes to LeetCode and the 12/11 items instead.

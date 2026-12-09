@@ -36,7 +36,8 @@ flowchart LR
     P --> CV[Co-visitation build<br/>1.09e9 pairs, 140 s]
     P --> GT[Generative model training<br/>3.4M params, MPS]
     BF --> LG[LightGBM LambdaRank<br/>clicks / carts / orders]
-    LG --> GATE{Release gate<br/>recall, p99, schema}
+    LG --> EV[Offline eval<br/>recall / MRR / NDCG @20, paired]
+    EV --> GATE{Release gate<br/>recall, p99, schema}
   end
 
   subgraph stream["Streaming"]
@@ -60,21 +61,28 @@ flowchart LR
   GT -. model .-> GC
 
   subgraph k8s["Kubernetes (kind)"]
-    GW[Go gRPC gateway x2<br/>retrieve: recent + covis + gen + trending<br/>rank: 3 LightGBM models in Go<br/>breaker, fallbacks, per-arm metrics]
-    RC[Rollout controller Job<br/>1 / 10 / 50 / 100%, auto rollback]
+    SVC{{Service gateway<br/>+ headless gateway-pods}}
+    GW[Stable Deployment x9, v1<br/>retrieve: recent + covis + gen + trending<br/>rank: 3 LightGBM models in Go<br/>breaker, fallbacks, per-arm metrics]
+    CN[Canary Deployment x1, v2<br/>same Service, new binary / model]
+    RC[Rollout controller Job<br/>flag mode: 1 / 10 / 50 / 100%<br/>canary mode: restart or slow -> scale to 0<br/>healthy -> promote]
     MI[Model image<br/>initContainer]
+    SVC --> GW & CN
   end
 
-  CL([client]) -- gRPC --> GW
+  CL([client<br/>round_robin per request]) -- gRPC --> SVC
   GW <-- "3 round trips per request<br/>(session + gen, covis MGET, item counts)" --> redis
+  CN <--> redis
   RC -- scrapes /metrics of every pod --> GW
+  RC --> CN
   RC -- sets / resets --> F
+  RC -- "k8s API (least-privilege RBAC):<br/>watch pods, patch Deployments" --> CN
   GATE -- models --> MI --> GW
 
   subgraph ci["CI (GitHub Actions)"]
     T[Python + Go tests] --> IMG[Image build] --> TV{Trivy gate} --> GH[(GHCR)]
   end
   GH -. image .-> GW
+  GH -.-> CN
 ```
 
 A request: the gateway reads the session and its generative list in one pipelined round trip, uses the list only if it
@@ -162,7 +170,7 @@ Same machine for client and gateway, Redis in Docker, 10 ms Redis budget per req
 Ranking adds ~3 ms in two halves: reading 200 items' hourly counts and scoring 200 x 3 models. The limit is the Redis
 budget: at 16 in flight the item read starts timing out and those requests fall back to merge order (degraded, by design).
 
-### Release (Q27-Q29)
+### Release (Q27-Q30)
 
 - CI: every push and PR runs Python tests (with a Redis service), Go vet / race tests / gofmt, the image build and a
   Trivy scan that fails on fixable critical / high CVEs; only `main` pushes to GHCR. The image is code only (28.6 MB,
@@ -245,7 +253,8 @@ python tools/canary_experiment.py --variant crash     # Q30 canary: healthy | sl
   ~16 requests in flight with ranking needs a client elsewhere.
 - Redis has no persistence by design (a rebuildable cache); a restart means a replay. Save first when Docker must restart.
 - The generative consumer reaches ~490 events/s on the Mac, below the 900 events/s peak; a killed consumer leaves a
-  ~35 s gap until Kafka reassigns its partitions (static membership would fix it, not built).
+  ~35 s gap until Kafka reassigns its partitions. Static membership (`group.instance.id`, one per StatefulSet pod)
+  would skip the rebalance on a restart, at the cost of slower failover on a real crash; not built (decided 12/9).
 - The cluster's generative lists are random: the rollout experiments test the machinery, not recommendation quality.
 - If a rollout or canary controller dies, the release stays where it is (no alert yet). A canary is found by clients
   only when they re-resolve (up to 30 s here).

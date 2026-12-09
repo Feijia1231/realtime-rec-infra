@@ -12,10 +12,10 @@ GW_TAG=${GW_TAG:-dev}
 MODELS_TAG=${MODELS_TAG:-baseh100-genBh100}
 
 $KIND get clusters | grep -qx rri || $KIND create cluster --config infra/k8s/kind.yaml
-(cd serving/gateway && docker build -q -t rri-gateway:$GW_TAG . && docker build -q --build-arg CMD=./cmd/rollout -t rri-rollout:dev .)
+(cd serving/gateway && docker build -q -t rri-gateway:$GW_TAG . && docker build -q --build-arg CMD=./cmd/rollout -t rri-rollout:dev . && docker build -q --build-arg CMD=./cmd/soak -t rri-soak:dev .)
 docker build -q -f infra/k8s/models.Dockerfile --build-arg BASE=${MODELS_TAG%%-*} --build-arg GEN=${MODELS_TAG#*-} \
   -t rri-models:$MODELS_TAG data/models
-for img in redis:7.4-alpine rri-gateway:$GW_TAG rri-models:$MODELS_TAG rri-rollout:dev; do
+for img in redis:7.4-alpine rri-gateway:$GW_TAG rri-models:$MODELS_TAG rri-rollout:dev rri-soak:dev; do
   docker save --platform linux/arm64 "$img" -o "$TMP/img.tar"
   $KIND load image-archive "$TMP/img.tar" --name rri
 done
