@@ -45,6 +45,9 @@ func main() {
 	genQuota := flag.Int("gen-quota", 100, "generative candidates per request when the list is used (Q20)")
 	rankBase := flag.String("rank-base", "../../data/models/baseh100", "baseline ranker models (lgbm_{clicks,carts,orders}.txt); empty: no ranking")
 	rankGen := flag.String("rank-gen", "../../data/models/genBh100", "arm B ranker models, used with the generative list")
+	rolloutFlag := flag.String("rollout-flag", "", "Redis key with the generative channel's rollout percentage (Q29); empty: on for everyone")
+	flagRefresh := flag.Duration("flag-refresh", time.Second, "re-read the rollout percentage after this")
+	treatDelay := flag.Duration("treatment-delay", 0, "experiment only: extra latency on the treatment path (Q29 bad version)")
 	rankTop := flag.Int("rank-top", 20, "length of each ranked list")
 	brRatio := flag.Float64("breaker-ratio", 0.5, "open the Redis breaker when this share of calls fails ...")
 	brMinCalls := flag.Int("breaker-min-calls", 20, "... over at least this many calls ...")
@@ -79,7 +82,8 @@ func main() {
 	}
 	s := &server{rankBase: rb, rankGen: rg, rankTop: *rankTop, rdb: rdb, br: br, trending: newTrendingCache(rdb, br, *trendingN, *trendingTTL, *redisTimeout),
 		covis:    &covisStore{rdb: rdb, br: br, refresh: *covisRefresh, nOut: *covisN},
-		genQuota: *genQuota, redisTimeout: *redisTimeout, defaultK: *k}
+		genQuota: *genQuota, redisTimeout: *redisTimeout, defaultK: *k,
+		flag: &flagStore{rdb: rdb, key: *rolloutFlag, refresh: *flagRefresh}, treatDelay: *treatDelay}
 
 	lis, err := net.Listen("tcp", *addr)
 	if err != nil {

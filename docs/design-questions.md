@@ -814,3 +814,40 @@ Setup: `tools/k8s_up.sh` (kind v0.33.0, one node): Redis StatefulSet (maxmemory 
 - Redis frozen for 15 s (`CLIENT PAUSE 15000 ALL`; `DEBUG SLEEP` is disabled by default in Redis 7 and the first try silently did nothing): 3,169 of 3,169 requests in that window served degraded, **0 errors**, max latency 15.6 ms; both gateway pods stayed Ready with 0 restarts and the Service kept both endpoints; back to normal about 1 s after Redis returned (breaker cooldown). This is the Q2 answer measured: with Redis in the readiness probe the same 15 s would have removed every endpoint (not measured, by construction of the probe).
 - Found on the way: the ~2.06 s first request seen in every Q26 run is the client resolving `localhost` to `::1` first: the first second of a cold run to `localhost` had 200 of 200 requests past the 1 s deadline, the same run to `127.0.0.1` 0 of 200. Client-side; Q26's p50 / p99 are unaffected, its `max` values are this. Load tools now use 127.0.0.1.
 - Setup problems: the kind node inherits the host's proxy setting (127.0.0.1:7897), unreachable inside the node, so it cannot pull images; `kind load docker-image` fails on multi-arch images ("content digest not found"). Both solved by loading platform-specific archives (`docker save --platform linux/arm64` + `kind load image-archive`).
+
+## Q29. Percentage rollout and automatic rollback (status: decided 2026-12-09 Beijing time)
+
+What is rolled out: the generative channel (generative list + arm B ranker); today every request is served by the baseline.
+
+- Q1: why split by a hash of the session id, not a random 10% of requests? Your answer: random per request cannot be traced afterwards. Agreed, plus: one user must not flip between arms request to request, and the session is both the analysis unit and the unit the generative list is stored by.
+- Q2: split inside the gateway (a flag: `hash(session) % 100 < p` takes the new path) or at the infrastructure level (two Deployments, share by pod count)? Your answer: not B, it cannot split by session; A's weakness would be rollback. Correction: A rolls back fastest (set p = 0, no redeploy). A's real limit: the flag protects only the code behind it; the new binary is already on every pod, so a crash or a bug outside the flagged path reaches everyone. Practice uses both: flags for features, canary Deployments for new binaries / models. Decision: A today (we ship a feature); B noted as a limitation.
+- Q3: how does automatic rollback decide "worse"? You had not met the idea; explained (ramp 1 -> 10 -> 50 -> 100%, a controller checks metrics every few seconds and sets p back to 0 by itself). Rules proposed by me, accepted by you:
+  - Compare the treatment arm with the control arm over the same window, not with history: a slow Redis hurts both arms and is not the feature's fault.
+  - Metrics: error rate, degraded rate, p99 latency, per arm (new `arm` label).
+  - Worse = treatment error rate > control + 0.5 points, or degraded rate > control + 2 points, or p99 > 1.5 x control + 2 ms (absolute margins so small noise does not trigger).
+  - Judge only with >= 200 treatment requests in the 30 s window (at 1% one slow request would double p99).
+  - Stages 1 / 10 / 50 / 100%, 30 s each (compressed for the experiment; real ramps take hours to days).
+  - Rollback = p := 0, with time and reason recorded.
+  - p lives in Redis (`flag:gen_pct`), read by every pod each second like `covis:current`; a ConfigMap reaches pods only after up to about a minute.
+- Experiment: a deliberately bad treatment path (20 ms extra per request), ramped from 1%; measure the time from the start of the ramp to the rollback and the share of requests that hit the bad path.
+- Honest limit: the generative lists in the cluster are random (the real ones were deleted after Q26), so this validates the rollout machinery, not recommendation quality (Q21 / Q23 measured that offline).
+
+### Q29 built (2026-12-09)
+
+- Gateway (`rollout.go`): `-rollout-flag flag:gen_pct` turns the generative channel into a rollout; arm = fnv32a("gen_v1:" + session_id) % 100 < pct (unit tests: stable per session, a treatment session stays in treatment as pct grows, shares 1 / 10 / 50% within 10%). Without the flag option the channel is on for everyone (behaviour before Q29, the consistency check relies on it). Flag read once per second per pod; missing key = 0 (fail closed); Redis error = keep the last value. Control ignores the generative list (gen_status "control"). New per-arm metrics `gateway_arm_requests_total{arm,outcome}` and `gateway_arm_request_seconds{arm}` (finer buckets, 0.5 ms .. 1 s); response field `arm`; a panic is recovered and counted as that arm's error instead of killing the process. `-treatment-delay` exists only to build the bad version.
+- Controller (`cmd/rollout`, a Kubernetes Job, `infra/k8s/rollout.yaml`): finds every ready pod through a headless Service, scrapes /metrics every 5 s, keeps per-pod deltas (a counter that goes down = pod restart), judges the stage's last 30 s with the rules above (p99 by linear interpolation inside the bucket, as Prometheus' histogram_quantile), stages 1 / 10 / 50; passing 50 switches to 100% (at 100% there is no control arm to compare with). Events to stdout and the Redis list `rollout:events`. backoffLimit 0: a failed controller must not restart a ramp by itself.
+- Experiment driver: `tools/rollout_experiment.py` (seeds generative lists, restarts the gateway with the given delay, 800 req/s from the Mac, starts the Job 10 s in).
+- Load level: 1000 req/s already gave 7.6% degraded in both arms (near the 10 ms Redis budget), 800 req/s 0.17%, so 800 (1% of it still reaches 200 treatment requests within the 30 s window).
+
+### Q29 results (measured 2026-12-09)
+
+| run | outcome | ramp start -> end | client errors | treatment responses |
+|---|---|---|---|---|
+| healthy (no delay) | complete: 1% (judged at 207 treatment requests) -> 10% (2,268) -> 50% (11,930) -> 100% | 95 s | 0 of 128,000 | 59,536 |
+| bad (20 ms on the treatment path) | **rollback at 1%, reason p99_latency** (treatment 26.5 ms vs control 3.4 ms) | **35 s** | 0 of 72,000 | **251 = 0.85% of the 29,600 responses** between the ramp start and the last treatment response |
+
+- After the rollback decision the last treatment response came 1.7 s later (each pod re-reads the flag once per second; the client counts in whole seconds).
+- What set the 35 s: the minimum of 200 treatment requests. The bad path was visible from the first judgement (5 s in: 37 requests, p99 25 ms vs 3.3 ms), but at 1% of 800 req/s it takes ~25 s to reach 200. Faster detection needs more traffic at 1%, a lower minimum (more false rollbacks), or a rule that scales with the effect size; not done.
+- Healthy run, the real cost of the generative path: treatment p99 3.9 ms vs control 2.9-3.5 ms at every stage (more candidates to merge and rank with the arm B models), inside the 1.5x + 2 ms margin.
+- Bugs the first runs found (results kept in `eval/results/`): (1) run 0: the controller panicked at its first scrape, because a zero-value `expfmt.TextParser` has no name validation scheme in prometheus/common 0.72 (unit tests had never exercised the scrape path; a test on real gateway output now does). The flag stayed at 1% with nobody watching: a dead controller freezes the rollout where it was, it does not roll back. (2) run 1: the first judgement has no samples, p99 = NaN, and Go cannot encode NaN as JSON, so the event was empty and the driver crashed; now -1 means "no samples".
+- Limitations: random generative lists (machinery, not quality); one experiment, one run each; the controller itself is a single point: if it dies the ramp stops where it is (an alert on "flag between 1 and 99 and no controller" would catch it, not built); canary Deployments for new binaries (Q2 option B) not built.

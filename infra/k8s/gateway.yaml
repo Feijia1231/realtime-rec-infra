@@ -21,7 +21,8 @@ spec:
         - name: gateway
           image: rri-gateway:dev
           args: ["-redis-addr", "redis:6379", "-redis-db", "0", "-k", "200",
-                 "-rank-base", "/models/base", "-rank-gen", "/models/gen"]
+                 "-rank-base", "/models/base", "-rank-gen", "/models/gen",
+                 "-rollout-flag", "flag:gen_pct"]  # Q29: generative channel behind a percentage
           ports:
             - {name: grpc, containerPort: 50051}
             - {name: metrics, containerPort: 9102}
@@ -53,3 +54,12 @@ spec:
   ports:
     - {name: grpc, port: 50051, nodePort: 30051}
     - {name: metrics, port: 9102, nodePort: 30102}
+---
+# Q29: one DNS record per ready gateway pod, for the rollout controller to scrape each pod.
+apiVersion: v1
+kind: Service
+metadata: {name: gateway-pods}
+spec:
+  clusterIP: None
+  selector: {app: gateway}
+  ports: [{name: metrics, port: 9102}]

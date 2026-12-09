@@ -90,4 +90,7 @@ message RecommendResponse {
   repeated int64 ranked_carts = 13;
   repeated int64 ranked_orders = 14;
   repeated string feature_names = 15;  // only with debug_features
+  // Q29 rollout arm of this session: "treatment" (generative channel on) or "control".
+  // Without a rollout flag configured every session is "treatment".
+  string arm = 16;
 }

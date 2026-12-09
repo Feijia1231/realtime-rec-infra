@@ -3,10 +3,13 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strconv"
 	"time"
 
 	"github.com/redis/go-redis/v9"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	pb "github.com/Feijia1231/realtime-rec-infra/serving/gateway/recpb"
 )
@@ -22,10 +25,12 @@ type server struct {
 	rankGen      *rankSet      // arm B models, used when gen_status is "used"
 	rankTop      int           // length of each ranked list
 	redisTimeout time.Duration // one budget for all Redis calls of a request
+	flag         *flagStore    // Q29: rollout percentage of the generative channel
+	treatDelay   time.Duration // Q29 experiment only: extra latency on the treatment path ("bad version")
 	defaultK     int
 }
 
-func (s *server) Recommend(ctx context.Context, req *pb.RecommendRequest) (*pb.RecommendResponse, error) {
+func (s *server) Recommend(ctx context.Context, req *pb.RecommendRequest) (resp *pb.RecommendResponse, err error) {
 	t0 := time.Now()
 	now := req.RequestTs // Q11: the request's own time (evaluation replays) ...
 	if now == 0 {
@@ -40,10 +45,19 @@ func (s *server) Recommend(ctx context.Context, req *pb.RecommendRequest) (*pb.R
 	rctx, cancel := context.WithTimeout(ctx, s.redisTimeout)
 	defer cancel()
 
+	// Q29: the session's arm. A panic on either path is counted as that arm's error (the
+	// controller sees it) and returned as Internal instead of killing the process.
+	arm := armOf(req.SessionId, s.flag.get(rctx))
+	defer func() {
+		if r := recover(); r != nil {
+			armRequests.WithLabelValues(arm, "error").Inc()
+			resp, err = nil, status.Error(codes.Internal, fmt.Sprint("panic: ", r))
+		}
+	}()
+
 	// 1. Session features. On any Redis failure: serve it as a new session.
 	var sess *pb.SessionFeatures
 	var h, gh map[string]string
-	var err error
 	sessOK := false
 	allowed, brGen := s.br.allow()
 	if allowed {
@@ -98,6 +112,9 @@ func (s *server) Recommend(ctx context.Context, req *pb.RecommendRequest) (*pb.R
 	genSt := genStatus(sessOK, sess.Found, sessVersion, gl)
 	if !allowed || err != nil {
 		genSt = "error"
+	}
+	if arm == "control" {
+		genSt = "control" // the list may exist; this arm does not use it
 	}
 	genRequests.WithLabelValues(genSt).Inc()
 	var genAids []int64
@@ -176,6 +193,9 @@ func (s *server) Recommend(ctx context.Context, req *pb.RecommendRequest) (*pb.R
 			ranker = "gen"
 		}
 	}
+	if arm == "treatment" && s.treatDelay > 0 {
+		time.Sleep(s.treatDelay)
+	}
 	if ranker == "none" {
 		for t := range ranked {
 			for i := 0; i < min(s.rankTop, len(cands)); i++ {
@@ -185,7 +205,7 @@ func (s *server) Recommend(ctx context.Context, req *pb.RecommendRequest) (*pb.R
 	}
 	rankRequests.WithLabelValues(ranker).Inc()
 
-	resp := &pb.RecommendResponse{
+	resp = &pb.RecommendResponse{
 		Candidates:      cands,
 		Session:         sess,
 		Context:         ctxF,
@@ -195,6 +215,7 @@ func (s *server) Recommend(ctx context.Context, req *pb.RecommendRequest) (*pb.R
 		GenStatus:       genSt,
 		GenVersion:      genVersion,
 		Ranker:          ranker,
+		Arm:             arm,
 		RankedClicks:    ranked[0],
 		RankedCarts:     ranked[1],
 		RankedOrders:    ranked[2],
@@ -213,6 +234,8 @@ func (s *server) Recommend(ctx context.Context, req *pb.RecommendRequest) (*pb.R
 	}
 	requests.WithLabelValues(outcome).Inc()
 	latency.Observe(time.Since(t0).Seconds())
+	armRequests.WithLabelValues(arm, outcome).Inc()
+	armLatency.WithLabelValues(arm).Observe(time.Since(t0).Seconds())
 	return resp, nil
 }
 

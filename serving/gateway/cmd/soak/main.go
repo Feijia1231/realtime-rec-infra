@@ -4,7 +4,8 @@
 //
 //	go run ./cmd/soak -addr 127.0.0.1:50061 -sessions s.txt -ts 2022-08-01T09:56:25Z -rate 200 -duration 60s
 //
-// Output: one line per second (t, ok, degraded, errors by gRPC code), then a JSON summary.
+// Output: one line per second (t, ok, degraded, treatment-arm responses, errors by gRPC code),
+// then a JSON summary with the start time (unix ms) to line seconds up with other logs.
 package main
 
 import (
@@ -30,6 +31,7 @@ import (
 
 type second struct {
 	ok, degraded int
+	treatment    int // successful responses served by the rollout's treatment arm (Q29)
 	errs         map[string]int
 	lat          []time.Duration
 }
@@ -104,6 +106,9 @@ func main() {
 			}
 			if err == nil {
 				secs[s].lat = append(secs[s].lat, lat)
+				if resp.Arm == "treatment" {
+					secs[s].treatment++
+				}
 			}
 		}(i)
 	}
@@ -113,7 +118,8 @@ func main() {
 	var all []time.Duration
 	for t, s := range secs {
 		e, _ := json.Marshal(s.errs)
-		fmt.Printf("t=%d ok=%d degraded=%d errors=%s\n", t, s.ok, s.degraded, e)
+		fmt.Printf("t=%d ok=%d degraded=%d treatment=%d errors=%s\n", t, s.ok, s.degraded, s.treatment, e)
+		total["treatment"] += s.treatment
 		total["ok"] += s.ok
 		total["degraded"] += s.degraded
 		for c, v := range s.errs {
@@ -128,7 +134,7 @@ func main() {
 		}
 		return all[int(p*float64(len(all)-1))].String()
 	}
-	out, _ := json.Marshal(map[string]any{"rate": *rate, "seconds": n, "conns": *conns, "counts": total,
+	out, _ := json.Marshal(map[string]any{"start_ms": start.UnixMilli(), "rate": *rate, "seconds": n, "conns": *conns, "counts": total,
 		"p50": q(0.5), "p99": q(0.99), "max": q(1)})
 	fmt.Println(string(out))
 }

@@ -35,6 +35,16 @@ var (
 		Name: "gateway_request_seconds", Help: "Server-side Recommend latency.",
 		Buckets: prometheus.ExponentialBuckets(0.0001, 2, 16), // 0.1 ms .. ~3.3 s
 	})
+	// Q29: per-arm outcome and latency for the rollout controller. Finer buckets than
+	// gateway_request_seconds: the guardrail compares p99s with a 1.5x margin.
+	armRequests = promauto.NewCounterVec(prometheus.CounterOpts{
+		Name: "gateway_arm_requests_total", Help: "Requests by rollout arm (treatment / control) and outcome (ok / degraded / error).",
+	}, []string{"arm", "outcome"})
+	armLatency = promauto.NewHistogramVec(prometheus.HistogramOpts{
+		Name: "gateway_arm_request_seconds", Help: "Server-side Recommend latency by rollout arm.",
+		Buckets: []float64{.0005, .001, .0015, .002, .0025, .003, .004, .005, .006, .008, .01, .0125, .015,
+			.02, .025, .03, .04, .05, .075, .1, .25, 1},
+	}, []string{"arm"})
 	parseErrors = promauto.NewCounterVec(prometheus.CounterOpts{
 		Name: "gateway_parse_errors_total", Help: "Malformed or missing session fields read from Redis.",
 	}, []string{"field"})

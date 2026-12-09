@@ -1,0 +1,18 @@
+# Q29: one ramp of the generative channel (1 -> 10 -> 50 -> 100%) with automatic rollback.
+# Re-run: kubectl delete job rollout; kubectl apply -f infra/k8s/rollout.yaml
+apiVersion: batch/v1
+kind: Job
+metadata: {name: rollout}
+spec:
+  backoffLimit: 0  # a failed controller must not restart a ramp by itself
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: rollout
+          image: rri-rollout:dev
+          args: ["-pods", "gateway-pods", "-redis-addr", "redis:6379", "-flag", "flag:gen_pct",
+                 "-stages", "1,10,50", "-hold", "30s", "-window", "30s", "-tick", "5s", "-min-n", "200"]
+          resources:
+            requests: {cpu: 100m, memory: 32Mi}
+            limits: {memory: 64Mi}
