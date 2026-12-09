@@ -1,48 +1,94 @@
 # Real-Time Recommendation Infrastructure
 
-Streaming features, retrieval and a serving gateway for session-based recommendation,
-built on the full [OTTO](https://www.kaggle.com/competitions/otto-recommender-system)
-e-commerce dataset (12.9M sessions, 216.7M click / cart / order events, 4 weeks).
+A session-based recommender built end to end on the full [OTTO](https://www.kaggle.com/competitions/otto-recommender-system)
+e-commerce dataset (12.9M sessions, 216.7M click / cart / order events, 4 weeks): streaming features, three retrieval
+channels including a small generative model, LightGBM ranking inside a Go gateway, and the release machinery around it
+(CI, Kubernetes, percentage rollout with automatic rollback).
 
-The focus is the infrastructure around a recommender: replaying real traffic through
-Kafka, computing features with Spark Structured Streaming, keeping them correct under
-crashes and duplicates, and serving them from a Go gRPC gateway that degrades instead of
-failing when Redis is slow or down. Every number below was measured on one laptop
-(MacBook Pro M4 Pro, 24 GB; Docker VM 7.65 GiB).
+The focus is what happens around the model: features that stay correct under crashes and duplicates, online features
+that equal the offline ones bit for bit, a gateway that degrades instead of failing, and a rollout that stops a bad
+change by itself. Every number below was measured on one laptop (MacBook Pro M4 Pro, 24 GB; Docker VM 7.65 GiB until
+12/9, then 15.6 GiB for the Kubernetes cluster), and each one links to the design question where it was decided and measured.
 
-Status (2026-12-06): Milestone 1 (streaming features, failure drills, full-data load test,
-minimal gateway) is built, plus an offline evaluation set and a co-visitation retrieval channel.
-Ranking is next (see [docs/schedule.md](docs/schedule.md)).
+Status (2026-12-09): built and measured end to end. Left: an A/B experiment design note.
+
+## Headline results
+
+| | Result | Where |
+|---|---|---|
+| Crash recovery | 3 failure drills (driver crash between Redis write and checkpoint, `SIGKILL`, replayer resent 300k duplicates): **0 mismatched features** after each | [failure-drill.md](docs/failure-drill.md) |
+| Full-data load | 216.7M events into Kafka at 642k events/s; Spark -> Redis at 13.9k events/s | [load-test.md](docs/load-test.md) |
+| Feature freshness | event sent -> session features readable in Redis: p99 1.7 s at 900 events/s (1 s trigger) | [Q19b](docs/design-questions.md) |
+| Generative channel, end to end | ranked recall@20 vs the same ranker without it: **+0.7 / +0.9 / +1.9 points** (clicks / carts / orders), z > 10, with features the gateway can actually serve | [Q20](docs/design-questions.md), [Q23](docs/design-questions.md) |
+| Online / offline consistency | 2,314 sessions through the real stream and gateway: candidates, all 27 ranker features, 3 model scores and ranked lists **identical bit for bit** to the offline pipeline (0 mismatches) | [Q15](docs/design-questions.md), [Q22](docs/design-questions.md), [Q25](docs/design-questions.md) |
+| Gateway with ranking | 3 LightGBM models x 200 candidates in pure Go: ~3 ms added; 1,038 req/s at p99 5.8 ms (4 in flight), 0 degraded | [Q25](docs/design-questions.md), [Q26](docs/design-questions.md) |
+| Kubernetes | rolling update under 200 req/s: **0 errors**; Redis frozen 15 s: every request served degraded, 0 errors, no pod restarts | [Q28](docs/design-questions.md) |
+| Automatic rollback | a 20 ms regression ramped from 1%: **rolled back after 35 s, 0.85% of requests hit**; a healthy ramp reached 100% in 95 s | [Q29](docs/design-questions.md) |
+| CI | tests, image build, Trivy gate; the gate's first run blocked 13 real CVEs (1 critical) in gRPC / x/net / x/text | [Q27](docs/design-questions.md) |
 
 ## Architecture
 
-```
-                      built                                          planned
- ┌──────────────────────────────────────────────────────────┐
- OTTO Parquet ──replay──> Kafka (8 partitions, key = session_id)
-                               │
-                     Spark Structured Streaming
-                     ├─ sessions: 30-min window counts, last 20 aids ──> Redis sess:{id}
-                     ├─ items: 1-h counts per aid ─────────────────────> Redis item:{aid}
-                     │                                   └─ top 1,000 ─> Redis trending:{hour}
-                     └─ log: deduplicated events ──────────────────────> Parquet   ──> backfill, training
-                                                                                       (12/8-12/14)
- client ──gRPC──> Go gateway
-                  ├─ session features (+ request-time rules)  <── Redis
-                  ├─ retrieval: recent aids + trending         <── Redis / in-memory   + co-visitation (offline table)
-                  ├─ context features (Europe/Berlin)                                  + pre-rank / rerank
-                  └─ fallbacks, circuit breaker, Prometheus metrics                      (12/9-12/15)
- └──────────────────────────────────────────────────────────┘
+```mermaid
+flowchart LR
+  subgraph offline["Offline (batch)"]
+    P[(OTTO Parquet<br/>216.7M events)] --> BF[Point-in-time backfill]
+    P --> CV[Co-visitation build<br/>1.09e9 pairs, 140 s]
+    P --> GT[Generative model training<br/>3.4M params, MPS]
+    BF --> LG[LightGBM LambdaRank<br/>clicks / carts / orders]
+    LG --> GATE{Release gate<br/>recall, p99, schema}
+  end
+
+  subgraph stream["Streaming"]
+    P -- replay --> K[[Kafka<br/>8 partitions, key = session]]
+    K --> SP[Spark Structured Streaming<br/>sessions 1 s trigger, items, log]
+    K --> GC[Generative consumer<br/>KV cache, shared-prefix beam search]
+  end
+
+  subgraph redis["Redis"]
+    S[(sess:id<br/>30-min counts, last 100 events)]
+    I[(item:aid<br/>last 2 closed hours)]
+    TR[(trending:hour)]
+    C[(covis:version:aid<br/>+ covis:current)]
+    G[(gen:session<br/>beam + version)]
+    F[(flag:gen_pct)]
+  end
+
+  SP --> S & I & TR
+  CV -- versioned load --> C
+  GC --> G
+  GT -. model .-> GC
+
+  subgraph k8s["Kubernetes (kind)"]
+    GW[Go gRPC gateway x2<br/>retrieve: recent + covis + gen + trending<br/>rank: 3 LightGBM models in Go<br/>breaker, fallbacks, per-arm metrics]
+    RC[Rollout controller Job<br/>1 / 10 / 50 / 100%, auto rollback]
+    MI[Model image<br/>initContainer]
+  end
+
+  CL([client]) -- gRPC --> GW
+  GW <-- "3 round trips per request<br/>(session + gen, covis MGET, item counts)" --> redis
+  RC -- scrapes /metrics of every pod --> GW
+  RC -- sets / resets --> F
+  GATE -- models --> MI --> GW
+
+  subgraph ci["CI (GitHub Actions)"]
+    T[Python + Go tests] --> IMG[Image build] --> TV{Trivy gate} --> GH[(GHCR)]
+  end
+  GH -. image .-> GW
 ```
 
-## Results
+A request: the gateway reads the session and its generative list in one pipelined round trip, uses the list only if it
+is at least as new as the session (a stale list ranks worse than none, Q21), takes co-visitation neighbours of the
+recent items in one MGET from the table version `covis:current` points to, merges up to 200 candidates with a quota for
+the generative channel, reads their last-hour counts, and ranks them with three models. Any Redis failure removes only
+the part that needed it and marks the response degraded; it never fails the request.
+
+## Results in detail
 
 ### Correctness under failure ([docs/failure-drill.md](docs/failure-drill.md))
 
-Delivery is at-least-once; every Redis write is a full value with a version, applied by a
-Lua compare-and-set, so a replayed batch is a no-op and an older writer can't move a key
-backwards. Each drill (2M events) ends with a parity check: Redis vs. a batch recomputation
-with the same feature code.
+Delivery is at-least-once; every Redis write is a full value with a version, applied by a Lua compare-and-set, so a
+replayed batch is a no-op and an older writer can't move a key backwards. Each drill (2M events) ends with a parity
+check: Redis vs. a batch recomputation with the same feature code.
 
 | Drill | What failed | Parity after recovery | Restart to caught up |
 |---|---|---|---|
@@ -52,139 +98,160 @@ with the same feature code.
 
 ### Full-data load test ([docs/load-test.md](docs/load-test.md))
 
-All 216,716,096 events loaded into Kafka first, then consumed at maximum speed.
-
 | | Measured |
 |---|---|
 | Replay into Kafka | 337 s (642,208 events/s), 0 failed |
 | Kafka -> session features in Redis | 13,907 events/s (session batch of 500k records: p50 32.6 s, p95 40.5 s) |
 | Redis at the end | 14,622,509 keys, 4,375 MB |
-| Spark state (sessions / items / log) | 5.1 / 3.4 / 2.4 GB |
 
-Incident: at 86.5% Docker OOM-killed Redis. Its default RDB snapshots fork the process, and
-copy-on-write under heavy writes added up to 2.8 GB on top of 4.5 GB of data. Snapshots were
-turned off (Redis is a rebuildable cache; Kafka + Spark's checkpoint are the source of truth)
-and the job resumed from its checkpoint to 100%. 132,873 sessions (1.03%) are missing from
-Redis: every one of them started and ended inside the 23 minutes of writes lost with the
-crash and never had another event to rewrite it.
+Incident: at 86.5% Docker OOM-killed Redis: its RDB snapshot forks, and copy-on-write under heavy writes added 2.8 GB
+on top of 4.5 GB of data. Snapshots were turned off (Redis is a rebuildable cache; Kafka + Spark's checkpoint are the
+source of truth) and the job resumed from its checkpoint to 100%. 132,873 sessions (1.03%) are missing from Redis:
+every one started and ended inside the 23 minutes of writes lost with the crash.
 
-### Gateway (design: [Q11](docs/design-questions.md))
+### Retrieval and ranking (offline, week-4 evaluation set of 100,000 sessions)
 
-| | Measured (client on the same 14-core machine, 200k sampled sessions, 50,000 requests per level) |
-|---|---|
-| End-to-end latency, Redis healthy | 1 request in flight: 4,903 req/s, p50 0.20 ms, p99 0.35 ms; 16: 30,316 req/s, p99 0.87 ms; **64: 41,312 req/s, p99 3.0 ms, 0 degraded** |
-| Redis paused (`docker pause`) | every request answered (trending only, `degraded=true`): the circuit breaker opens once >= 50% of >= 20 calls in 1 s fail; then p50 0.16 ms at 16 in flight |
-| Redis back | the first probe after the 1 s cooldown closes the breaker |
+Training data never sees the evaluation week: co-visitation, the generative model and the ranker's samples are shifted
+one week back (Q13, Q20).
 
-Request-time rules the gateway applies to Redis features:
-
-- "Now" is the request's `request_ts` (exact for evaluation replays), or the wall clock for live traffic.
-- A session idle for 30 min or more reads its window counts as 0. Redis holds them "as of the last event", which says nothing about the 30 min before *now*.
-- Features newer than the request (`last_ts > now`) are not used. They would leak the answer in an offline evaluation.
-- Hour / weekday / weekend in `Europe/Berlin`. The data spans exactly Aug 1 to Aug 28 in German time, and UTC would give 4.0% of events the wrong weekday.
-- Trending comes from the last *closed* hour, scored clicks + 11.5 carts + 38.2 orders (inverse event frequency).
-
-### Retrieval and ranking (offline, week-4 evaluation set: 100,000 sessions, [Q10](docs/design-questions.md), [Q14](docs/design-questions.md))
-
-Training data never sees the evaluation week: co-visitation and the ranker's samples are shifted one week back.
-
-| | clicks | carts | orders |
+| recall@20 | clicks | carts | orders |
 |---|---|---|---|
-| recent + trending, recall@20 | 0.282 | 0.249 | 0.489 |
-| + co-visitation (1.09e9 pairs, built in 140 s), recall@20 | 0.378 | 0.296 | 0.519 |
-| retrieval ceiling (answer among 200 candidates) | 0.467 | 0.388 | 0.587 |
-| + LightGBM LambdaRank (3 models), recall@20 | 0.386 | 0.303 | 0.530 |
+| recent + trending, merge order | 0.282 | 0.249 | 0.489 |
+| + co-visitation, merge order | 0.378 | 0.296 | 0.519 |
+| + LightGBM ranker (baseline) | 0.3895 | 0.3047 | 0.5289 |
+| + generative channel (quota 100 of 200 candidates) and its rank as a feature | **0.3964** | **0.3139** | **0.5481** |
 
-The ranker puts 83-90% of retrieved answers in the top 20; more training data and extra features moved it by less than the
-standard error, so the bottleneck is retrieval.
+The last two rows use only features the gateway can compute (last 100 events, 7-day session reset, Q23); paired gain
++0.0068 / +0.0091 / +0.0192 (z 13.0 / 10.6 / 11.5). With whole-history features (not servable) the gain was
++1.0 / +1.0 / +2.1 points; the difference is the price of serving it.
 
-### Milestone 2: consistency, release gate, rollback ([Q15](docs/design-questions.md))
+Generative model (Q16-Q18): decoder-only, 3.4M parameters, items as 3 semantic-id codes from co-visitation clusters,
+one event-type token per event so one prefill yields a list per target, a trie that only allows real items.
+Alone it reaches 0.351 / 0.249 / 0.519 recall@20 (co-visitation alone: 0.186 / 0.129 / 0.165); its value is breadth
+among the 200 candidates, not the top 20. Serving: shared-prefix beam search is 3.5x faster (p50 13.1 vs 45.8 ms) than
+copying the prefix per beam; dynamic batching gives 3x throughput (68 -> 208 req/s at beam 128).
 
-- Online/offline consistency: the first 2M events streamed by the real job into a separate Redis db, the real gateway queried
-  for 2,000 sessions at their last event, the same features recomputed offline: 0 mismatches. The first run found a real
-  skew: Redis breaks trending ties by member string, the offline code by aid.
-- Release gate: a candidate is blocked if any target's recall@20 drops more than 2 standard errors below the serving model,
-  scoring p99 exceeds 10 ms, or its features are missing from the backfill schema. A deliberately bad model was blocked;
-  promote and rollback are one command each (`training/registry.py`).
+### Online / offline consistency (Q15, Q22, Q25)
+
+The first 2M events streamed by the real Spark job into a separate Redis db; the real gateway binary queried for every
+session at its last event; the offline pipeline (`offline/backfill.py`, Python LightGBM) recomputed on the same rows:
+
+- candidate lists, co-visitation scores (float64, same operations in the same order), generative ranks, all 27 ranker
+  features, the three raw model scores and the three ranked lists: 2,314 ranked sessions, **0 mismatches**;
+- negative controls catch errors: cart weight 11.0 instead of 11.5 in Go gives 882 mismatches;
+- skews found on the way: Redis broke trending ties by member string, the offline code by aid (found by the check);
+  a 24-hour Spark state timeout reset history the offline features kept (found while building Q23, now a shared 7-day
+  rule); Go may fuse `a*b + c` into one FMA on arm64 (guarded with explicit conversions).
+
+The ranker runs in a pure-Go LightGBM evaluator: 105,000 of 105,000 scores bit-identical to `Booster.predict`, including
+missing-value paths.
+
+### Gateway performance (Q11, Q26)
+
+Same machine for client and gateway, Redis in Docker, 10 ms Redis budget per request.
+
+| | 1 in flight | 4 | 16 |
+|---|---|---|---|
+| recent + trending only (Q11) | 4,903 req/s, p99 0.35 ms | 8,604, p99 0.48 ms | 30,316, p99 0.87 ms |
+| + co-visitation + generative list + ranking (Q26) | 278 req/s, p99 4.7 ms | 1,038, p99 5.8 ms | 2,197, p99 11.5 ms, 3.2% degraded |
+
+Ranking adds ~3 ms in two halves: reading 200 items' hourly counts and scoring 200 x 3 models. The limit is the Redis
+budget: at 16 in flight the item read starts timing out and those requests fall back to merge order (degraded, by design).
+
+### Release (Q27-Q29)
+
+- CI: every push and PR runs Python tests (with a Redis service), Go vet / race tests / gofmt, the image build and a
+  Trivy scan that fails on fixable critical / high CVEs; only `main` pushes to GHCR. The image is code only (28.6 MB,
+  distroless); models ship as their own image.
+- Kubernetes (kind): readiness = the pod's own state (gRPC health), never Redis, because Redis is shared by every pod and
+  would take them all out at once. Measured: a 15 s Redis freeze served 3,169 of 3,169 requests degraded with 0 errors
+  while both pods stayed Ready; a rolling update under load had 0 errors (`maxUnavailable 0`, preStop, graceful drain).
+- Rollout: a session is in the treatment arm when `fnv32a(salt + session_id) % 100 < flag:gen_pct`, so it never flips
+  arms and stays in treatment as the percentage grows. A controller Job scrapes every pod, compares treatment with
+  control over the same 30 s (error rate +0.5 pt, degraded rate +2 pt, p99 1.5x + 2 ms, at least 200 requests per arm),
+  and either advances 1 -> 10 -> 50 -> 100% or sets the flag to 0. A 20 ms regression was caught at 1% after 35 s
+  (treatment p99 26.5 ms vs control 3.4 ms); all pods were back on the old path 1.7 s later.
 
 ## Design notes
 
-Each decision is worked through as a question first ([docs/design-questions.md](docs/design-questions.md))
-and summarised in [docs/decisions.md](docs/decisions.md). The main ones:
+Each decision was worked through as a question first ([docs/design-questions.md](docs/design-questions.md)) and
+summarised in [docs/decisions.md](docs/decisions.md). The main ones:
 
 | Question | Decision |
 |---|---|
-| Q1 Write Redis or commit the checkpoint first? | Spark writes first; accept at-least-once and make writes idempotent |
-| Q2 `HINCRBY` or `HSET`? | Full values only: a replayed batch rewrites the same value, a lost key heals on the next event |
-| Q3 How to stop stale writes? | Version per key (`seq` for sessions, window end for items), compare-and-set in Lua |
-| Q5 Data layout | One row per event, globally sorted by `(ts, session_id, seq)`; event id `(session_id, seq)` |
-| Q6 Partitioning | key = `session_id`, 8 partitions: 1.6M sessions each, events max/min 1.0043 |
-| Q8 Features | Fixed 30-min session windows and 1-h item windows; time-of-day as request-time context |
-| Q11 Gateway | Clock, staleness, time zone, trending, fallbacks, 5 ms budget, circuit breaker (above) |
+| Q1-Q3 Exactly-once? | At-least-once + idempotent writes: full values, a version per key, compare-and-set in Lua |
+| Q6 Partitioning | key = `session_id`, 8 partitions (1.6M sessions each) |
+| Q11 Gateway | request time as "now", no future features, Berlin time, 10 ms budget, failure-ratio circuit breaker |
+| Q13 Training data | point-in-time backfill; every model feeding the ranker is fit one week earlier |
+| Q16 Generative history | time order, append only, so the KV cache stays valid; capped at 64 events (256 tokens), dropping the oldest half at once so the cache is rebuilt once per 32 events, not every event |
+| Q21 Generative serving | asynchronous consumer writes `gen:{session}`; the gateway uses a list only if it is not older than the session |
+| Q22 Table switch | versioned keys + an atomic pointer; every response records the version it used |
+| Q23 History in serving | keep the last 100 events (20 cost -2.2 pt orders recall), 7-day TTL |
+| Q25 Ranker in the gateway | own Go evaluator, accepted only after a bit-for-bit parity test |
+| Q28 Probes | readiness checks only the pod; shared dependencies never go into a probe |
+| Q29 Rollout | flag inside the gateway, keyed by session hash; judged against the control arm of the same window |
 
 ## How to run
 
-Prerequisites: Docker, Python 3.11, Java 17 (for Spark), Go 1.27+, and a Kaggle account for the data.
-`protoc` is only needed to regenerate the gRPC code (`make proto`).
+Prerequisites: Docker, Python 3.11, Java 17 (for Spark), Go 1.27+, a Kaggle account for the data; `kind` and `kubectl`
+for the cluster. `protoc` only to regenerate the gRPC code (`make proto`).
 
 ```bash
 python3.11 -m venv .venv && .venv/bin/pip install -r requirements.txt
 source .envrc.sh                    # JAVA_HOME, PATH, PYSPARK_PYTHON
 make up                             # Kafka (KRaft) + Redis in Docker
 make topics                         # topic `events`, 8 partitions
-```
-
-Data (about 4 GB download, 1.6 GB Parquet after conversion):
-
-```bash
 tools/download_otto.sh              # needs a Kaggle token and the competition rules accepted
 python tools/convert_otto.py        # JSON -> one sorted Parquet file (data/parquet/)
 ```
 
-Stream features into Redis (Spark downloads its Kafka connector on the first run):
+Stream features, load co-visitation, run the gateway:
 
 ```bash
 python tools/replay.py --speedup 1000                 # 4 weeks of traffic in ~40 min
-python -m streaming.job                               # in another shell; or --once to drain and stop
-python tools/backfill_trending.py                     # only for data streamed before trending existed
-```
-
-Gateway and a request:
-
-```bash
-make gateway                                          # gRPC :50051, metrics on :9102/metrics
+python -m streaming.job                               # in another shell
+python tools/load_covis.py load --version 20261208    # versioned table + pointer flip
+make gateway                                          # gRPC :50051, metrics :9102/metrics
 cd serving/gateway && go run ./cmd/client -session 42 -ts 2022-08-08T14:20:00Z
-go run ./cmd/client -session 42 -ts 2022-08-08T14:20:00Z -n 5000   # latency percentiles
 ```
 
-Tests, drills, load test:
+Checks and experiments:
 
 ```bash
-make test                           # Python (Redis tests use db 15)
-make gateway-test                   # Go
-python tools/failure_drill.py       # drills A/B/C, each followed by a parity check
-nohup .venv/bin/python tools/load_test.py > logs/load_test_run.log 2>&1 &   # resets topic `events`, Redis and checkpoints; hours
+make test && make gateway-test       # Python and Go tests (also in CI)
+python tools/failure_drill.py        # drills A/B/C, each followed by a parity check
+python tools/consistency_check.py    # stream 2M events, compare gateway vs offline, field by field
+python tools/gateway_load.py         # Q26 load test
+tools/k8s_up.sh                      # kind cluster: Redis seeded from db 3, gateway, model image
+python tools/rollout_experiment.py --name bad --treatment-delay 20ms   # Q29 ramp with a bad version
 ```
 
 ## Known limitations
 
-- One machine: single Kafka broker (no replication), Spark `local[*]`, one Redis. Broker loss is not covered.
-- Redis has no persistence by design, so restarting it means rebuilding it from a replay. Use `docker pause`, not a restart, to test outages.
-- Load was generated on the same machine as the gateway. Above 64 requests in flight the CPU saturates (~21k req/s), requests queue past the 10 ms Redis budget and the breaker opens; real capacity needs a client on another machine.
-- Recent aids can fill all `k` slots (a long-idle session gets no trending items). A per-channel quota comes with the third channel on 12/7.
-- The full-data run was checked by key counts and the missing-session analysis, not by a full parity recomputation (the parity check covers the 2M-event drills).
+- One machine: single Kafka broker, Spark `local[*]`, one Redis, the load client next to the gateway. Capacity beyond
+  ~16 requests in flight with ranking needs a client elsewhere.
+- Redis has no persistence by design (a rebuildable cache); a restart means a replay. Save first when Docker must restart.
+- The generative consumer reaches ~490 events/s on the Mac, below the 900 events/s peak; a killed consumer leaves a
+  ~35 s gap until Kafka reassigns its partitions (static membership would fix it, not built).
+- The cluster's generative lists are random: the rollout experiments test the machinery, not recommendation quality.
+- Rollout covers features behind a flag; canary Deployments for new binaries are not built, and if the controller dies
+  the ramp stays where it is (no alert yet).
+- Reading 200 items' hourly counts is the largest Redis cost per request; an in-process cache refreshed hourly would
+  remove it (not built).
 
 ## Layout
 
 | Path | Contents |
 | --- | --- |
-| `infra/` | Docker Compose: Kafka (KRaft) and Redis |
-| `tools/` | Data conversion, replayer, failure drills, parity check, load test, trending backfill |
 | `streaming/` | Spark job, shared feature definitions (`features/`), versioned Redis writes |
-| `serving/gateway/` | Go gRPC gateway, proto, client |
-| `tests/` | Python tests (feature functions, Redis writes) |
+| `offline/` | Point-in-time backfill, co-visitation, semantic ids, item hourly counts |
+| `training/` | LightGBM rankers, model registry and release gate, generative model |
+| `serving/gateway/` | Go gRPC gateway, LightGBM evaluator (`lgbm/`), rollout controller and load clients (`cmd/`) |
+| `serving/genrec/` | Generative serving engine (KV cache, shared-prefix beam search, batching) and Kafka consumer |
+| `eval/` | Evaluation set, recall, paired arm comparison; measured results in `eval/results/` |
+| `tools/` | Replayer, drills, parity / consistency checks, load tests, cluster setup, rollout experiment |
+| `infra/` | Docker Compose (Kafka, Redis), Kubernetes manifests (`k8s/`) |
 | `docs/` | Design questions, decisions, drill and load-test reports, schedule |
-| `offline/`, `training/`, `eval/` | Backfill, LightGBM / Ray reranker, evaluation (planned) |
 
 ## Data
 

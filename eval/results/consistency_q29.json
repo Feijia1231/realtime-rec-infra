@@ -1,0 +1,41 @@
+{
+ "events": 2000000,
+ "sessions": 2498,
+ "degraded": 184,
+ "compared_covis": 2494,
+ "compared_gen": {
+  "used": 820,
+  "stale": 832,
+  "missing": 843
+ },
+ "compared_rank": {
+  "base": 1559,
+  "gen": 752
+ },
+ "compared_item_counts": 882,
+ "compared_trending": 2314,
+ "redis_failures": 3,
+ "redis_failure_examples": [
+  {
+   "session_id": 46,
+   "reasons": [
+    "rank_items_timeout"
+   ]
+  },
+  {
+   "session_id": 99373,
+   "reasons": [
+    "rank_items_timeout"
+   ]
+  },
+  {
+   "session_id": 250942,
+   "reasons": [
+    "rank_items_timeout"
+   ]
+  }
+ ],
+ "mismatches": {},
+ "examples": {},
+ "seconds": 177
+}
