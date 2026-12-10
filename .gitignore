@@ -9,3 +9,6 @@ checkpoints/
 .vscode/
 kaggle.json
 logs/
+
+# personal, local only
+docs/interview-prep.md

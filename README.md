@@ -136,6 +136,9 @@ The last two rows use only features the gateway can compute (last 100 events, 7-
 Where the gains land (Q31, `eval/rank_metrics.py`): NDCG@20 +0.0020 / +0.0034 / +0.0056, MRR@20 +0.0006 / +0.0013 /
 +0.0017 (orders not significant). Answers both rankers find keep their rank; the new click and cart answers sit around
 rank 15, while the new order answers have median rank 6 (44% in the top 5).
+Diversity rerank (Q32, `eval/mmr.py`): MMR choosing 20 of the ranker's top 50 by cosine of the semantic-id embeddings.
+lambda 0.9 adds 0.45 distinct clusters per list at no measurable recall cost; lambda 0.8 adds ~1 cluster for -0.12 /
+-0.18 / -0.04 points; lambda 0.3 costs -1.8 / -1.6 / -0.9 points. Not enabled: OTTO's metric rewards accuracy only.
 
 Generative model (Q16-Q18): decoder-only, 3.4M parameters, items as 3 semantic-id codes from co-visitation clusters,
 one event-type token per event so one prefill yields a list per target, a trie that only allows real items.
@@ -208,6 +211,7 @@ summarised in [docs/decisions.md](docs/decisions.md). The main ones:
 | Q25 Ranker in the gateway | own Go evaluator, accepted only after a bit-for-bit parity test |
 | Q28 Probes | readiness checks only the pod; shared dependencies never go into a probe |
 | Q29 Rollout | flag inside the gateway, keyed by session hash; judged against the control arm of the same window |
+| Q32 Rerank | MMR over the top 50 with embedding cosine: a measured diversity / recall curve, off by default |
 | Q31 Ranking metrics | MRR / NDCG next to recall: the generative gain is new answers, mostly low in the list |
 | Q30 Canary | separate Deployment, crash detected from the API, warm-up from first traffic, per-request client balancing |
 

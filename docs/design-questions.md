@@ -909,3 +909,32 @@ recall@20 (OTTO's metric) only asks whether an answer is in the top 20. Added `e
 - Answer: **the gain is new answers, mostly low in the list, not answers moved up.** Answers both rankers find sit at the same rank (clicks -0.04, carts +0.04; orders +0.08 lower, z ~5: slightly worse). New answers for clicks and carts land around rank 14-15, so they count fully in recall@20 but little in MRR (+0.0006 for clicks, about 1/40 of the recall gain in relative terms) and somewhat in NDCG.
 - Orders are the exception: the 417 new order answers have median rank 6 and 44% are in the top 5; that is where the channel matters to a user who looks at the first few items.
 - For a product with a short visible list (say 5 slots), the claim "+1.9 points recall@20 on orders" overstates clicks and carts and roughly holds for orders. MRR/NDCG next to recall is now part of reporting a ranking change.
+
+## Q32. Reranking for diversity: MMR (status: measured 2026-12-09 Beijing time)
+
+MMR picks, one slot at a time, the candidate maximising `lambda * relevance - (1 - lambda) * max similarity to the items already picked`. OTTO's metric only rewards accuracy, so the expected result is a trade-off curve (diversity up, recall down), not a gain; the point is to measure its price.
+
+- Similarity (your answer: C): cosine of the 64-dim spectral embeddings that the semantic ids were built from (Q16), not "same first-level code" (A) or a code-prefix level (B). Graded and finer than a cluster boundary: two items in neighbouring clusters are not "different". Follow-up from me: items with no embedding (no co-visitation neighbours in weeks 1-3, or new in week 4) get similarity 0 to everything, i.e. MMR treats them as maximally diverse; their count among the candidates is reported.
+- Relevance (your answer: normalise): the three rankers' raw LambdaRank scores have no common scale, and even within one target the spread varies by session, so `lambda` would mean something different per session. Decided: min-max within each session's top 50 for that target (best = 1, 50th = 0). Follow-up: min-max is sensitive to one outlying top score; rank-based relevance (1 - rank / 50) is the alternative, not tried first.
+- Pool (your answer): MMR chooses 20 out of the ranker's top 50. From the top 20 only, MMR could only reorder, and recall@20 could not change at all; from the top 200 it could pull in far weaker items. Top 50 lets diversity cost recall, or even help it (an answer at rank 21-50 brought up), so recall@50 of the ranker is the ceiling.
+- Diversity metrics: intra-list diversity (mean pairwise cosine distance among the 20, items with embeddings) and the number of distinct first-level semantic-id clusters among the 20 (a readable proxy for "categories").
+- Setup: ranker `genBh100` (the README's final row, servable features), evaluation backfill `eval_gen_h100`, lambda in {1.0, 0.9, 0.8, 0.7, 0.5, 0.3}; lambda = 1 is the ranker's own top 20 (checked equal to `ranker_genBh100_top20.parquet`).
+
+### Q32 results (2026-12-09, `eval/mmr.py`, eval/results/mmr.json)
+
+100,000 week-4 sessions, ranker genBh100, MMR picks 20 of the ranker's top 50 (recall@50 ceiling 0.4518 / 0.3597 / 0.5779). lambda = 1 reproduced the saved top 20 for 100% of sessions. Recall diff is paired vs lambda = 1; ILD = mean pairwise cosine distance; clusters = distinct first-level semantic-id codes among the 20.
+
+| lambda | clicks recall@20 (diff, z) | carts | orders | ILD (clicks) | clusters (clicks / carts / orders) |
+|---|---|---|---|---|---|
+| 1.0 | 0.3964 | 0.3139 | 0.5481 | 0.359 | 3.66 / 3.71 / 3.79 |
+| 0.9 | 0.3964 (+0.0001, z 0.4) | 0.3135 (-0.0003, z -1.2) | 0.5481 (0.0000) | 0.383 | 4.11 / 4.20 / 4.25 |
+| 0.8 | 0.3951 (-0.0012, z -4.3) | 0.3121 (-0.0018, z -4.4) | 0.5478 (-0.0004, z -0.7) | 0.418 | 4.71 / 4.81 / 4.81 |
+| 0.7 | 0.3921 (-0.0043, z -11.6) | 0.3104 (-0.0035, z -6.9) | 0.5464 (-0.0018, z -2.8) | 0.461 | 5.38 / 5.34 / 5.33 |
+| 0.5 | 0.3863 (-0.0101, z -21.0) | 0.3053 (-0.0085, z -12.1) | 0.5439 (-0.0042, z -5.1) | 0.499 | 5.92 / 5.70 / 5.70 |
+| 0.3 | 0.3782 (-0.0182, z -30.8) | 0.2983 (-0.0155, z -17.4) | 0.5391 (-0.0091, z -8.1) | 0.521 | 6.08 / 5.83 / 5.83 |
+
+- **lambda = 0.9 is free**: +0.45 clusters per list (3.66 -> 4.11 for clicks), ILD +0.024, no measurable recall change on any target.
+- **lambda = 0.8 buys one more cluster** (3.66 -> 4.71) for -0.12 / -0.18 / -0.04 points (orders not significant). Below 0.7 the price grows fast and the diversity gain flattens (0.5 -> 0.3: -0.8 points of clicks for +0.16 clusters).
+- Orders pay least: their answers are spread over more clusters already (the ranker's own order lists are the most diverse at lambda = 1).
+- Caveat: both diversity metrics come from the same embedding MMR optimises, so they show that MMR does what it is told, not that users perceive more variety; OTTO has no categories to check against. Items without a vector were 0.14-0.17% of the lists, so treating them as maximally diverse changed little.
+- Not chosen for the gateway: OTTO rewards accuracy only, so no lambda < 1 wins offline; with an online diversity goal, 0.8-0.9 is where to start an A/B test (docs/ab-design.md).
